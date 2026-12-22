@@ -10,6 +10,7 @@ import {
   UsageLimit,
   UsageProvider,
 } from './providers/types';
+import { SharedRecord, SharedUsageStore } from './sharedUsage';
 
 /** パーセントの表示種別。remaining は「あと何%使えるか」、used は「何%使ったか」。 */
 type DisplayMode = 'remaining' | 'used';
@@ -100,6 +101,17 @@ const RERENDER_INTERVAL_MS = 60_000;
  * 連打してもこの間隔以下ではリクエストを送らないことで負荷を抑える。
  */
 const MANUAL_MIN_INTERVAL_MS = 15_000;
+/**
+ * 複数ウィンドウが同時に送らないよう、定期取得と再取得を遅らせる時間の上限。
+ * 送る直前に共有した値を見直すため、反映の遅れ(数百ミリ秒)より十分に長くする。
+ * 起動直後や待機明けは表示を待たせるので短く、ふだんの定期取得は長めにばらつかせる。
+ */
+const SHORT_JITTER_MS = 3_000;
+const POLL_JITTER_MS = 15_000;
+/** 間隔が短いときも、遅らせる時間は取得間隔のこの割合までにする。 */
+const POLL_JITTER_RATIO = 0.1;
+/** ほかのウィンドウが取得中のとき、その結果を見に行くまでの時間。 */
+const CLAIM_RECHECK_MS = 2_000;
 
 /**
  * 設定保存失敗時の案内。拡張機能を VSIX で更新した直後は、新しい設定定義が
@@ -131,10 +143,22 @@ export class StatusBarManager {
   private readonly monitoringEnabled = new Map<ProviderId, boolean>();
   private readonly backoff = new Map<ProviderId, { until: number; failures: number }>();
   private readonly lastManualAttempt = new Map<ProviderId, number>();
-  /** バックオフが明ける時刻に再取得するためのタイマー(プロバイダごと)。 */
+  /**
+   * 次に送る(送るかを見直す)ためのタイマー(プロバイダごと)。バックオフ明けの再取得のほか、
+   * 共有しているときは、時刻をずらした定期取得と、ほかのウィンドウの取得待ちにも使う。
+   */
   private readonly retryTimers = new Map<ProviderId, NodeJS.Timeout>();
   /** 取得中の処理。同じプロバイダへ重ねて送らないよう、実行中のものに相乗りする。 */
   private readonly inFlight = new Map<ProviderId, Promise<void>>();
+  /** 最後に自分で送り始めた時刻(成否を問わない)。 */
+  private readonly lastStartedAt = new Map<ProviderId, number>();
+  /**
+   * このウィンドウが知っている最新の結果の時刻(自分の成否、または取り込んだ共有の値)。
+   * 共有した値はこれより新しいときだけ取り込み、自分の失敗を古い値で隠さない。
+   */
+  private readonly knownAt = new Map<ProviderId, number>();
+  /** 最後に見た共有の記録の名前。変わったら、認証情報の場所が変わっている。 */
+  private readonly slotNames = new Map<ProviderId, string>();
   private pollTimer: NodeJS.Timeout | undefined;
   private renderTimer: NodeJS.Timeout | undefined;
   /**
@@ -145,7 +169,15 @@ export class StatusBarManager {
   /** 警告色のメモリ上の現在値。displayMode と同じ即時切替方式。 */
   private alertColorsEnabled: boolean | undefined;
 
-  constructor(private readonly providers: UsageProvider[]) {
+  /**
+   * @param shared ウィンドウ間の共有。省略すると、このウィンドウだけで取得のタイミングを決める。
+   * @param random 取得の時刻をずらすための乱数(0 以上 1 未満)。
+   */
+  constructor(
+    private readonly providers: UsageProvider[],
+    private readonly shared?: SharedUsageStore,
+    private readonly random: () => number = Math.random
+  ) {
     for (const p of providers) {
       this.states.set(p.id, { kind: 'loading' });
       this.monitoringEnabled.set(p.id, true);
@@ -241,9 +273,13 @@ export class StatusBarManager {
   }
 
   start(): void {
+    this.shared?.prune();
     this.render();
     this.restartPolling();
-    this.renderTimer = setInterval(() => this.render(), RERENDER_INTERVAL_MS);
+    this.renderTimer = setInterval(() => {
+      this.followShared();
+      this.render();
+    }, RERENDER_INTERVAL_MS);
   }
 
   dispose(): void {
@@ -261,15 +297,16 @@ export class StatusBarManager {
 
   /**
    * 設定変更時に呼ぶ。間隔と有効プロバイダを反映して再始動する。
-   * 監視中の全プロバイダをすぐ取得するため、監視の停止・再開のような
-   * 「タイマーの要否が変わるだけ」の場面では使わない(syncPollTimer を使う)。
+   * 監視中の全プロバイダをすぐ取得する(共有した値が新しければ、送らずにそれを使う)ため、
+   * 監視の停止・再開のような「タイマーの要否が変わるだけ」の場面では使わない
+   * (syncPollTimer を使う)。
    */
   restartPolling(): void {
     this.stopPollTimer();
     if (!this.anyMonitoring()) {
       return;
     }
-    void this.refreshAll();
+    this.poll(SHORT_JITTER_MS);
     this.startPollTimer();
   }
 
@@ -278,9 +315,46 @@ export class StatusBarManager {
   }
 
   private startPollTimer(): void {
-    const cfg = vscode.workspace.getConfiguration('claudeCodexStatus');
-    const intervalSec = toIntervalSec(cfg.get<unknown>('pollIntervalSeconds'));
-    this.pollTimer = setInterval(() => void this.refreshAll(), intervalSec * 1000);
+    const intervalMs = configuredIntervalMs();
+    this.pollTimer = setInterval(() => this.poll(pollJitterMs(intervalMs)), intervalMs);
+  }
+
+  /**
+   * 監視中の全プロバイダの定期取得。共有しているときは、共有した値をすぐ取り込んだうえで、
+   * 送る時刻をウィンドウごとにずらす。送るかどうかは、その時刻に refreshOneNow が見直す。
+   */
+  private poll(maxJitterMs: number): void {
+    if (!this.shared) {
+      void this.refresh();
+      return;
+    }
+    for (const p of this.monitoredProviders()) {
+      this.syncShared(p.id);
+      this.scheduleIfIdle(p.id, this.jitter(maxJitterMs));
+    }
+    this.render();
+  }
+
+  /**
+   * ほかのウィンドウの結果を取り込む。値が取得間隔より古くなっていれば、このウィンドウが取得する。
+   * 自分の定期取得を見送ったあとに、取得していたウィンドウが閉じた場合などのため。
+   */
+  private followShared(): void {
+    if (!this.shared) {
+      return;
+    }
+    const intervalMs = configuredIntervalMs();
+    for (const p of this.monitoredProviders()) {
+      const sharedAt = this.syncShared(p.id).usage?.startedAt ?? 0;
+      const lastAt = Math.max(this.lastStartedAt.get(p.id) ?? 0, sharedAt);
+      if (Date.now() - lastAt >= intervalMs) {
+        this.scheduleIfIdle(p.id, this.jitter(pollJitterMs(intervalMs)));
+      }
+    }
+  }
+
+  private jitter(maxMs: number): number {
+    return this.shared ? Math.floor(this.random() * maxMs) : 0;
   }
 
   private stopPollTimer(): void {
@@ -319,13 +393,23 @@ export class StatusBarManager {
 
   /** バックオフが明ける時刻に、そのプロバイダだけ再取得する。定期取得の間隔を待たない。 */
   private scheduleRetry(id: ProviderId, delayMs: number): void {
+    this.scheduleAttempt(id, delayMs + RETRY_MARGIN_MS + this.jitter(SHORT_JITTER_MS));
+  }
+
+  private scheduleIfIdle(id: ProviderId, delayMs: number): void {
+    if (!this.retryTimers.has(id)) {
+      this.scheduleAttempt(id, delayMs);
+    }
+  }
+
+  private scheduleAttempt(id: ProviderId, delayMs: number): void {
     this.clearRetryTimer(id);
     const timer = setTimeout(() => {
       this.retryTimers.delete(id);
       if (this.isMonitoringEnabled(id)) {
         void this.refresh(id);
       }
-    }, delayMs + RETRY_MARGIN_MS);
+    }, delayMs);
     this.retryTimers.set(id, timer);
   }
 
@@ -440,10 +524,6 @@ export class StatusBarManager {
     this.render();
   }
 
-  private async refreshAll(): Promise<void> {
-    await this.refresh();
-  }
-
   private refreshOne(provider: UsageProvider, manual = false): Promise<void> {
     // 取得中に次の取得(定期・手動・バックオフ明け)が重なったら、送らずに相乗りする。
     const running = this.inFlight.get(provider.id);
@@ -457,27 +537,78 @@ export class StatusBarManager {
     return run;
   }
 
+  /**
+   * 共有の記録を読み、このウィンドウが知らない新しい結果(成功・429)があれば取り込む。
+   * 取得間隔より古い値は、無いものとして扱う。
+   */
+  private syncShared(id: ProviderId): SharedRecord {
+    if (!this.shared) {
+      return {};
+    }
+    const slot = this.shared.slot(id);
+    if (this.slotNames.get(id) !== slot.storageKey) {
+      // 認証情報の場所が変わった。前の場所での結果や待機は、新しい場所には当てはまらない。
+      if (this.slotNames.has(id)) {
+        this.knownAt.delete(id);
+        this.lastStartedAt.delete(id);
+        this.backoff.delete(id);
+        this.clearRetryTimer(id);
+      }
+      this.slotNames.set(id, slot.storageKey);
+    }
+
+    const { usage: stored, backoff, claimedAt } = slot.read();
+    const usage = stored && isFresh(stored.startedAt) ? stored : undefined;
+    if (usage && usage.fetchedAt > (this.knownAt.get(id) ?? 0)) {
+      this.knownAt.set(id, usage.fetchedAt);
+      this.backoff.delete(id);
+      this.clearRetryTimer(id);
+      this.states.set(id, { kind: 'ok', usage: usage.usage, fetchedAt: usage.fetchedAt });
+    }
+    if (backoff && backoff.at > (this.knownAt.get(id) ?? 0)) {
+      this.knownAt.set(id, backoff.at);
+      this.backoff.set(id, { until: backoff.until, failures: backoff.failures });
+      this.clearRetryTimer(id);
+      if (Date.now() < backoff.until) {
+        this.waitForBackoff(id, backoff.until);
+      }
+    }
+    return { usage, backoff, claimedAt };
+  }
+
+  /** 待機中の表示にし、明けたら再取得するよう予約する(予約済みならそのまま)。 */
+  private waitForBackoff(id: ProviderId, until: number): void {
+    // 監視の再開や設定での再有効化のあとは、再取得の予約が無いことがある。
+    // ホバーで案内している時刻に再取得できるよう、無ければ予約し直す。
+    if (!this.retryTimers.has(id) && this.isMonitoringEnabled(id)) {
+      this.scheduleRetry(id, until - Date.now());
+    }
+    const { usage: last, at: lastFetchedAt } = lastGood(this.states.get(id));
+    this.states.set(id, { kind: 'rateLimited', retryAt: until, last, lastFetchedAt });
+  }
+
   private async refreshOneNow(provider: UsageProvider, manual: boolean): Promise<void> {
-    const prev = this.states.get(provider.id);
-    const { usage: last, at: lastFetchedAt } = lastGood(prev);
+    const shared = this.syncShared(provider.id);
     const now = Date.now();
 
     // バックオフ中は API を叩かず、待機状態のまま据え置く(Claude 側の負荷を避ける)。
     // 手動更新だけは待機が長い場合の救済としてバックオフを突破できる。
     const b = this.backoff.get(provider.id);
     if (!manual && b && now < b.until) {
-      // 監視の再開や設定での再有効化のあとは、再取得の予約が無いことがある。
-      // ホバーで案内している時刻に再取得できるよう、無ければ予約し直す。
-      if (!this.retryTimers.has(provider.id) && this.isMonitoringEnabled(provider.id)) {
-        this.scheduleRetry(provider.id, b.until - now);
-      }
-      this.states.set(provider.id, {
-        kind: 'rateLimited',
-        retryAt: b.until,
-        last,
-        lastFetchedAt,
-      });
+      this.waitForBackoff(provider.id, b.until);
       return;
+    }
+
+    if (!manual) {
+      // 取得間隔のうちにどれかのウィンドウが取得していれば、その値(取り込み済み)で足りる。
+      // そのあとに自分の取得が失敗しているときは、自分で確かめ直す。
+      if (shared.usage && shared.usage.fetchedAt === this.knownAt.get(provider.id)) {
+        return;
+      }
+      if (shared.claimedAt !== undefined) {
+        this.scheduleAttempt(provider.id, CLAIM_RECHECK_MS);
+        return;
+      }
     }
 
     if (manual) {
@@ -497,19 +628,33 @@ export class StatusBarManager {
 
     // ここから実際に送る。予約済みのバックオフ明けの再取得は不要になる。
     this.clearRetryTimer(provider.id);
+    this.lastStartedAt.set(provider.id, now);
+    const slot = this.shared?.slot(provider.id);
+    slot?.claim(now);
     try {
       const usage = await provider.fetchUsage();
+      const fetchedAt = Date.now();
+      this.knownAt.set(provider.id, fetchedAt);
+      slot?.succeed({ usage, startedAt: now, fetchedAt });
       this.backoff.delete(provider.id);
-      this.states.set(provider.id, { kind: 'ok', usage, fetchedAt: Date.now() });
+      this.states.set(provider.id, { kind: 'ok', usage, fetchedAt });
     } catch (err) {
+      const { usage: last, at: lastFetchedAt } = lastGood(this.states.get(provider.id));
+      const failedAt = Date.now();
+      this.knownAt.set(provider.id, failedAt);
+      if (!(err instanceof RateLimitError)) {
+        // 認証や接続の状態はウィンドウごとに判断する。待っているウィンドウには自分で送らせる。
+        slot?.release(now);
+      }
       if (err instanceof RateLimitError) {
         const failures = (b?.failures ?? 0) + 1;
         const delay =
           err.retryAfterMs !== undefined
             ? Math.max(RETRY_AFTER_MIN_MS, Math.min(RETRY_AFTER_MAX_MS, err.retryAfterMs))
             : Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** (failures - 1));
-        const until = Date.now() + delay;
+        const until = failedAt + delay;
         this.backoff.set(provider.id, { until, failures });
+        slot?.rateLimited({ until, failures, at: failedAt });
         if (this.isMonitoringEnabled(provider.id)) {
           this.scheduleRetry(provider.id, delay);
         }
@@ -553,6 +698,11 @@ export class StatusBarManager {
     return this.providers.filter((p) =>
       cfg.get<boolean>(`providers.${p.id}`, true)
     );
+  }
+
+  /** 定期取得の対象(設定で有効、かつ監視を止めていないもの)。 */
+  private monitoredProviders(): UsageProvider[] {
+    return this.enabledProviders().filter((p) => this.isMonitoringEnabled(p.id));
   }
 
   private render(): void {
@@ -897,6 +1047,25 @@ function toIntervalSec(value: unknown): number {
     return DEFAULT_INTERVAL_SEC;
   }
   return Math.max(MIN_INTERVAL_SEC, Math.min(MAX_INTERVAL_SEC, value));
+}
+
+function configuredIntervalMs(): number {
+  const cfg = vscode.workspace.getConfiguration('claudeCodexStatus');
+  return toIntervalSec(cfg.get<unknown>('pollIntervalSeconds')) * 1000;
+}
+
+function pollJitterMs(intervalMs: number): number {
+  return Math.min(POLL_JITTER_MS, intervalMs * POLL_JITTER_RATIO);
+}
+
+/**
+ * 送り始めてから取得間隔がたっていないか。定期取得は最大 pollJitterMs だけ遅れて送るため、
+ * その分を差し引く。差し引かないと、前回が遅く今回が早いときに自分の値を「新しい」と見なし、
+ * 1ウィンドウでも取得が1回おきになる。
+ */
+function isFresh(startedAt: number): boolean {
+  const intervalMs = configuredIntervalMs();
+  return Date.now() - startedAt < intervalMs - pollJitterMs(intervalMs) - 1000;
 }
 
 function toDisplayStyle(value: string | undefined): DisplayStyle {

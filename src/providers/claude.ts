@@ -72,7 +72,8 @@ export class ClaudeProvider implements UsageProvider {
     return this.request(token);
   }
 
-  private getCredentialsPath(): string {
+  /** 認証情報ファイルの場所(設定の指定を優先)。 */
+  getCredentialsPath(): string {
     const cfg = vscode.workspace.getConfiguration('claudeCodexStatus');
     const override = cfg.get<string>('claude.credentialsPath', '');
     if (override && override.trim().length > 0) {
