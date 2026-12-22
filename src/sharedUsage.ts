@@ -91,16 +91,17 @@ export class SharedUsageStore {
     return new SharedSlot(this.memento, `${KEY_PREFIX}${id}.${this.scopeOf(id)}`);
   }
 
-  /** 長く使われていない記録と、壊れた記録を消す。 */
+  /**
+   * 長く使われていない記録と、時刻の無い壊れた記録を消す。別の接続先の記録は、時計がこの端末と
+   * ずれていることがあるため、未来の時刻というだけでは消さない(読むときのような検証はしない)。
+   */
   prune(): void {
     const now = Date.now();
     for (const name of this.memento.keys()) {
       if (!name.startsWith(KEY_PREFIX)) {
         continue;
       }
-      const { usage, backoff, claimedAt } = parseRecord(this.memento.get(name), now);
-      const newest = Math.max(usage?.fetchedAt ?? 0, backoff?.at ?? 0, claimedAt ?? 0);
-      if (now - newest > RETENTION_MS) {
+      if (Math.abs(now - newestTime(this.memento.get(name))) > RETENTION_MS) {
         void save(this.memento, name, undefined);
       }
     }
@@ -140,6 +141,15 @@ export class SharedSlot {
     this.write({ usage: this.read().usage, backoff });
   }
 
+  /** 共有した待機が消えていれば書き直す。それより新しい成功や待機があれば何もしない。 */
+  restoreBackoff(backoff: SharedBackoff): void {
+    const record = this.read();
+    const newest = Math.max(record.usage?.fetchedAt ?? 0, record.backoff?.at ?? 0);
+    if (newest < backoff.at) {
+      this.rateLimited(backoff);
+    }
+  }
+
   private write(record: SharedRecord): void {
     const { usage, backoff, claimedAt } = record;
     void save(this.memento, this.storageKey, {
@@ -174,6 +184,19 @@ function pickLimit(l: UsageLimit): UsageLimit {
     active: l.active,
     scopeName: l.scopeName,
   };
+}
+
+/** 記録の中で最も新しい時刻。時刻が無ければ 0。 */
+function newestTime(value: unknown): number {
+  if (!isRecord(value)) {
+    return 0;
+  }
+  const times = [
+    isRecord(value.usage) ? value.usage.fetchedAt : undefined,
+    isRecord(value.backoff) ? value.backoff.at : undefined,
+    value.claimedAt,
+  ];
+  return Math.max(0, ...times.filter((t): t is number => Number.isFinite(t)));
 }
 
 function parseRecord(value: unknown, now: number): SharedRecord {

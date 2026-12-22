@@ -10,7 +10,7 @@ import {
   UsageLimit,
   UsageProvider,
 } from './providers/types';
-import { SharedRecord, SharedUsageStore } from './sharedUsage';
+import { SharedBackoff, SharedRecord, SharedUsageStore } from './sharedUsage';
 
 /** パーセントの表示種別。remaining は「あと何%使えるか」、used は「何%使ったか」。 */
 type DisplayMode = 'remaining' | 'used';
@@ -141,13 +141,14 @@ export class StatusBarManager {
   private placement: BarPlacement;
   private readonly states = new Map<ProviderId, ProviderStatus>();
   private readonly monitoringEnabled = new Map<ProviderId, boolean>();
-  private readonly backoff = new Map<ProviderId, { until: number; failures: number }>();
+  private readonly backoff = new Map<ProviderId, SharedBackoff>();
   private readonly lastManualAttempt = new Map<ProviderId, number>();
   /**
    * 次に送る(送るかを見直す)ためのタイマー(プロバイダごと)。バックオフ明けの再取得のほか、
    * 共有しているときは、時刻をずらした定期取得と、ほかのウィンドウの取得待ちにも使う。
+   * dueAt は動くはずの時刻。
    */
-  private readonly retryTimers = new Map<ProviderId, NodeJS.Timeout>();
+  private readonly retryTimers = new Map<ProviderId, { timer: NodeJS.Timeout; dueAt: number }>();
   /** 取得中の処理。同じプロバイダへ重ねて送らないよう、実行中のものに相乗りする。 */
   private readonly inFlight = new Map<ProviderId, Promise<void>>();
   /** 最後に自分で送り始めた時刻(成否を問わない)。 */
@@ -288,7 +289,7 @@ export class StatusBarManager {
       clearInterval(this.renderTimer);
       this.renderTimer = undefined;
     }
-    for (const timer of this.retryTimers.values()) {
+    for (const { timer } of this.retryTimers.values()) {
       clearTimeout(timer);
     }
     this.retryTimers.clear();
@@ -347,6 +348,11 @@ export class StatusBarManager {
     const intervalMs = configuredIntervalMs();
     for (const p of this.monitoredProviders()) {
       const sharedAt = this.syncShared(p.id).usage?.startedAt ?? 0;
+      const b = this.backoff.get(p.id);
+      if (b && Date.now() < b.until) {
+        // 写しの古いウィンドウの書き込みで、共有した待機が消えていることがある。
+        this.shared.slot(p.id).restoreBackoff(b);
+      }
       const lastAt = Math.max(this.lastStartedAt.get(p.id) ?? 0, sharedAt);
       if (!isFresh(lastAt)) {
         this.scheduleIfIdle(p.id, this.jitter(pollJitterMs(intervalMs)));
@@ -397,8 +403,13 @@ export class StatusBarManager {
     this.scheduleAttempt(id, delayMs + RETRY_MARGIN_MS + this.jitter(SHORT_JITTER_MS));
   }
 
+  /**
+   * 予約が無いときだけ予約する。スリープなどでタイマーが止まり、時計だけが進んでいると、
+   * 予約が残ったまま時刻を過ぎていることがある。それは待たずに置き換える。
+   */
   private scheduleIfIdle(id: ProviderId, delayMs: number): void {
-    if (!this.retryTimers.has(id)) {
+    const pending = this.retryTimers.get(id);
+    if (!pending || pending.dueAt < Date.now()) {
       this.scheduleAttempt(id, delayMs);
     }
   }
@@ -411,13 +422,13 @@ export class StatusBarManager {
         void this.refresh(id);
       }
     }, delayMs);
-    this.retryTimers.set(id, timer);
+    this.retryTimers.set(id, { timer, dueAt: Date.now() + delayMs });
   }
 
   private clearRetryTimer(id: ProviderId): void {
-    const timer = this.retryTimers.get(id);
-    if (timer) {
-      clearTimeout(timer);
+    const pending = this.retryTimers.get(id);
+    if (pending) {
+      clearTimeout(pending.timer);
       this.retryTimers.delete(id);
     }
   }
@@ -568,7 +579,7 @@ export class StatusBarManager {
     }
     if (backoff && backoff.at > (this.knownAt.get(id) ?? 0)) {
       this.knownAt.set(id, backoff.at);
-      this.backoff.set(id, { until: backoff.until, failures: backoff.failures });
+      this.backoff.set(id, backoff);
       this.clearRetryTimer(id);
       if (Date.now() < backoff.until) {
         this.waitForBackoff(id, backoff.until);
@@ -654,8 +665,9 @@ export class StatusBarManager {
             ? Math.max(RETRY_AFTER_MIN_MS, Math.min(RETRY_AFTER_MAX_MS, err.retryAfterMs))
             : Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** (failures - 1));
         const until = failedAt + delay;
-        this.backoff.set(provider.id, { until, failures });
-        slot?.rateLimited({ until, failures, at: failedAt });
+        const backoff = { until, failures, at: failedAt };
+        this.backoff.set(provider.id, backoff);
+        slot?.rateLimited(backoff);
         if (this.isMonitoringEnabled(provider.id)) {
           this.scheduleRetry(provider.id, delay);
         }

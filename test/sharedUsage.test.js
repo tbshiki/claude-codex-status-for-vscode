@@ -50,6 +50,11 @@ function globalStates(delayMs = 300) {
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const shared = {
     disk: {},
+    /** 写しの古いウィンドウの上書きで、記録が消えた状態にする。 */
+    lose(key) {
+      delete shared.disk[key];
+      copies.forEach((copy) => delete copy.value[key]);
+    },
     open() {
       const copy = { value: clone(shared.disk) };
       copies.push(copy);
@@ -81,7 +86,7 @@ const limits = (utilization) => [
 
 /** 全ウィンドウが叩く API。何回・いつ・どのウィンドウから呼ばれたかを記録する。 */
 function api(id = 'claude') {
-  const a = { sent: [], next: [], used: 0 };
+  const a = { sent: [], next: [], used: 0, latency: LATENCY };
   a.provider = (window) => ({
     id,
     label: id === 'claude' ? 'Claude' : 'Codex',
@@ -97,7 +102,7 @@ function api(id = 'claude') {
             a.used++;
             resolve({ limits: limits(a.used) });
           }
-        }, LATENCY);
+        }, a.latency);
       });
     },
   });
@@ -151,6 +156,18 @@ for (const seed of [1, 22, 333]) {
     assert.ok(fetchedTimes()[0]);
   });
 }
+
+test('応答が遅くても、ほかのウィンドウは結果を待ち、重ねて送らない', async () => {
+  const a = api();
+  a.latency = 9 * SECOND;
+  const states = globalStates();
+  open(a, states, 'A');
+  open(a, states, 'B', () => 0.5);
+  open(a, states, 'C', () => 0.9);
+  await advance(15 * SECOND);
+  assert.equal(a.sent.length, 1);
+  assert.ok(texts().every((t) => t === '$(pulse) Claude 5h : 99%'), texts().join(' / '));
+});
 
 test('後から開いたウィンドウ: 送らずに共有した値をすぐ出し、その後も重ねて取得しない', async () => {
   const a = api();
@@ -227,7 +244,7 @@ test('手動の更新で時刻がずれたあとも、取得間隔ごとの取�
   assert.ok(gaps.slice(1).every((g) => g >= 280 && g <= 320), gaps.join(' '));
 });
 
-test('Claude と Codex を同時に共有しても、互いの記録を消して取得を増やすことがない', async () => {
+test('Claude と Codex を同時に共有しても、取得の回数はどちらも間隔あたりおおむね1回', async () => {
   const claude = api('claude');
   const codex = api('codex');
   const states = globalStates();
@@ -287,6 +304,44 @@ test('429: 続けて失敗した回数を共有し、再取得するウィンド
   assert.equal(a.sent.length, 2);
   await advance(30 * SECOND);
   assert.equal(a.sent.length, 3);
+});
+
+test('429: 共有した待機が上書きで消えても、知っているウィンドウが書き直す', async () => {
+  const a = api();
+  const states = globalStates();
+  a.next = [new RateLimitError('429', 10 * MINUTE)];
+  open(a, states, 'A');
+  await advance(10 * SECOND);
+  states.lose(KEY);
+  await advance(MINUTE);
+  open(a, states, 'B');
+  await advance(5 * MINUTE);
+  assert.deepEqual(a.sent.map((s) => s.window), ['A']);
+});
+
+test('429: 待機の書き直しで、そのあとの成功や新しい待機を消さない', () => {
+  const slot = new SharedUsageStore(globalStates().open(), () => 'here').slot('claude');
+  const old = { until: START + 30 * MINUTE, failures: 1, at: START - 2 * MINUTE };
+  const newer = { until: START + 40 * MINUTE, failures: 2, at: START - MINUTE };
+  slot.rateLimited(newer);
+  slot.restoreBackoff(old);
+  assert.deepEqual(slot.read().backoff, newer);
+  slot.succeed({ usage: { limits: limits(1) }, startedAt: START - MINUTE, fetchedAt: START - MINUTE });
+  slot.restoreBackoff(old);
+  assert.equal(slot.read().backoff, undefined);
+});
+
+test('429: 待機中にスリープなどで時計だけが進んだら、次の見直しで再取得する', async () => {
+  const a = api();
+  a.next = [new RateLimitError('429', 60 * MINUTE)];
+  open(a, globalStates(), 'A');
+  await advance(30 * SECOND);
+  // 時計だけを2時間進める(タイマーの残り時間は変わらない)。Date は afterEach で元に戻る。
+  const mocked = Date.now.bind(Date);
+  Date.now = () => mocked() + 120 * MINUTE;
+  await advance(MINUTE + 20 * SECOND);
+  assert.equal(a.sent.length, 2);
+  assert.equal(texts()[0], '$(pulse) Claude 5h : 99%');
 });
 
 test('429: 待機中の手動の更新が成功したら、ほかのウィンドウの待機も終わる', async () => {
@@ -384,6 +439,18 @@ test('認証情報のパスを変えたら、前のパスの値や待機を使�
   assert.equal(texts()[0], '$(pulse) Claude 5h : 99%');
 });
 
+test('取得の途中で認証情報のパスを変えても、前のパスの値を新しいパスの記録に書かない', async () => {
+  const a = api();
+  const states = globalStates();
+  let scope = 'before';
+  open(a, states, 'A', () => 0, () => scope);
+  await advance(SECOND);
+  scope = 'after';
+  await advance(5 * SECOND);
+  assert.deepEqual(Object.keys(states.disk), ['sharedUsage.v1.claude.before']);
+  assert.equal(states.disk['sharedUsage.v1.claude.before'].usage.limits[0].utilization, 1);
+});
+
 test('壊れた値や未来の時刻は無視して、今までどおり取得する', async () => {
   const at = START - 10 * SECOND;
   const usage = { limits: limits(50), startedAt: at, fetchedAt: at };
@@ -471,11 +538,15 @@ test('長く使われていない記録と壊れた記録は、起動時に消�
     'updateCheck.lastCheckedAt': 1,
     'sharedUsage.v1.claude.old': record(8 * day),
     'sharedUsage.v1.claude.broken': 'x',
+    'sharedUsage.v1.claude.farFuture': record(-8 * day),
     'sharedUsage.v1.claude.recent': record(6 * day),
+    // 別の接続先は時計がずれていることがある。少し進んでいるだけの記録は消さない。
+    'sharedUsage.v1.claude.fastClock': record(-90 * SECOND),
   };
   open(api(), states, 'A');
   await advance(SECOND);
   assert.deepEqual(Object.keys(states.disk).sort(), [
+    'sharedUsage.v1.claude.fastClock',
     KEY,
     'sharedUsage.v1.claude.recent',
     'updateCheck.lastCheckedAt',
