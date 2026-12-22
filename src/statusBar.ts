@@ -337,7 +337,8 @@ export class StatusBarManager {
 
   /**
    * ほかのウィンドウの結果を取り込む。値が取得間隔より古くなっていれば、このウィンドウが取得する。
-   * 自分の定期取得を見送ったあとに、取得していたウィンドウが閉じた場合などのため。
+   * 取得していたウィンドウが閉じた場合や、手動の更新などで取得の時刻が定期取得とずれた場合に、
+   * 次の定期取得まで待たないため。
    */
   private followShared(): void {
     if (!this.shared) {
@@ -347,7 +348,7 @@ export class StatusBarManager {
     for (const p of this.monitoredProviders()) {
       const sharedAt = this.syncShared(p.id).usage?.startedAt ?? 0;
       const lastAt = Math.max(this.lastStartedAt.get(p.id) ?? 0, sharedAt);
-      if (Date.now() - lastAt >= intervalMs) {
+      if (!isFresh(lastAt)) {
         this.scheduleIfIdle(p.id, this.jitter(pollJitterMs(intervalMs)));
       }
     }

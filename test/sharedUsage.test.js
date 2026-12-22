@@ -80,11 +80,11 @@ const limits = (utilization) => [
 ];
 
 /** 全ウィンドウが叩く API。何回・いつ・どのウィンドウから呼ばれたかを記録する。 */
-function api() {
+function api(id = 'claude') {
   const a = { sent: [], next: [], used: 0 };
   a.provider = (window) => ({
-    id: 'claude',
-    label: 'Claude',
+    id,
+    label: id === 'claude' ? 'Claude' : 'Codex',
     icon: '$(pulse)',
     fetchUsage() {
       a.sent.push({ window, at: Date.now() - START });
@@ -213,6 +213,35 @@ test('手動の更新: 遅らせている定期取得には相乗りせず、す
   assert.equal(a.sent.length, 1);
   await advance(10 * SECOND);
   assert.equal(a.sent.length, 1);
+});
+
+test('手動の更新で時刻がずれたあとも、取得間隔ごとの取得に戻る', async () => {
+  const a = api();
+  const m = open(a, globalStates(), 'A', seeded(7));
+  await advance(100 * SECOND);
+  void m.refresh('claude', { manual: true });
+  await advance(8 * INTERVAL);
+  const gaps = a.sent.slice(2).map((s, i) => (s.at - a.sent[i + 1].at) / SECOND);
+  // 直後の1回だけは、1分ごとの見直しまで待つ分が延びる。
+  assert.ok(gaps[0] <= 375, gaps.join(' '));
+  assert.ok(gaps.slice(1).every((g) => g >= 280 && g <= 320), gaps.join(' '));
+});
+
+test('Claude と Codex を同時に共有しても、互いの記録を消して取得を増やすことがない', async () => {
+  const claude = api('claude');
+  const codex = api('codex');
+  const states = globalStates();
+  const random = seeded(5);
+  for (const name of ['A', 'B', 'C']) {
+    const store = new SharedUsageStore(states.open(), () => 'here');
+    const m = new StatusBarManager([claude.provider(name), codex.provider(name)], store, random);
+    managers.push(m);
+    m.start();
+  }
+  await advance(12 * INTERVAL + 30 * SECOND);
+  for (const a of [claude, codex]) {
+    assert.ok(a.sent.length >= 12 && a.sent.length <= 18, `${a.sent.length} 回`);
+  }
 });
 
 test('手動の更新のあとも、値が取得間隔より大幅に古くならない', async () => {
