@@ -2,7 +2,7 @@
   "name": "claude-codex-status",
   "displayName": "Claude & Codex Status",
   "description": "%extension.description%",
-  "version": "0.2.21",
+  "version": "0.3.0",
   "publisher": "local",
   "license": "MIT",
   "repository": {
