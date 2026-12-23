@@ -72,7 +72,8 @@ export class ClaudeProvider implements UsageProvider {
     return this.request(token);
   }
 
-  private getCredentialsPath(): string {
+  /** 認証情報ファイルの場所(設定の指定を優先)。 */
+  getCredentialsPath(): string {
     const cfg = vscode.workspace.getConfiguration('claudeCodexStatus');
     const override = cfg.get<string>('claude.credentialsPath', '');
     if (override && override.trim().length > 0) {
@@ -295,8 +296,8 @@ function toLimits(raw: RawUsageResponse): UsageLimit[] {
 
 function mapLimit(l: RawLimit): UsageLimit {
   const utilization = clampPercent(l.percent);
-  const resetsAt = l.resets_at ?? null;
-  const active = l.is_active ?? false;
+  const resetsAt = toResetTime(l.resets_at);
+  const active = Boolean(l.is_active);
   const model = sanitizeApiText(l.scope?.model?.display_name);
 
   switch (l.kind) {
@@ -339,15 +340,20 @@ function legacyLimits(raw: RawUsageResponse): UsageLimit[] {
   const out: UsageLimit[] = [];
   if (raw.five_hour) {
     out.push(
-      limit('セッション(5h)', '5h', clampPercent(raw.five_hour.utilization), raw.five_hour.resets_at ?? null, true, true)
+      limit('セッション(5h)', '5h', clampPercent(raw.five_hour.utilization), toResetTime(raw.five_hour.resets_at), true, true)
     );
   }
   if (raw.seven_day) {
     out.push(
-      limit('週(全体)', '7d', clampPercent(raw.seven_day.utilization), raw.seven_day.resets_at ?? null, true, true)
+      limit('週(全体)', '7d', clampPercent(raw.seven_day.utilization), toResetTime(raw.seven_day.resets_at), true, true)
     );
   }
   return out;
+}
+
+/** API 由来のリセット時刻。空でない文字列でなければ、不明(null)として扱う。 */
+function toResetTime(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
 /** API 由来の割合を 0-100 の整数へ丸める。数値でなければ 0(フェイルソフト)。 */

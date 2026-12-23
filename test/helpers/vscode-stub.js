@@ -84,4 +84,9 @@ function liveItem(name) {
   return items.find((i) => !i.disposed && i.id === `claudeCodexStatus.${name}`);
 }
 
-module.exports = { config, items, reset, liveItem };
+/** 同じ id の項目を作られた順に返す(複数のウィンドウを模して manager を並べるとき用)。 */
+function liveItems(name) {
+  return items.filter((i) => !i.disposed && i.id === `claudeCodexStatus.${name}`);
+}
+
+module.exports = { config, items, reset, liveItem, liveItems };

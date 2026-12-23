@@ -55,9 +55,14 @@ export class CodexProvider implements UsageProvider {
   constructor(private readonly extensionVersion: string) {}
 
   async fetchUsage(): Promise<ProviderUsage> {
-    const auth = await readCodexAuth(resolveCodexAuthPath());
+    const auth = await readCodexAuth(this.getCredentialsPath());
     const response = await requestWhamUsage(auth, this.extensionVersion);
     return normalizeCodexUsage(response);
+  }
+
+  /** 認証情報ファイルの場所(設定の指定を優先)。 */
+  getCredentialsPath(): string {
+    return resolveCodexAuthPath();
   }
 }
 

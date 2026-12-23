@@ -88,6 +88,29 @@ test('Claude: limits が無ければ five_hour / seven_day を使う', async () 
   );
 });
 
+test('Claude: リセット時刻や有効かどうかの型が違っても、共通形式の型にそろえる', async () => {
+  const odd = { percent: 1, is_active: 1 };
+  handler = (req, res) =>
+    json(res, 200, {
+      limits: [
+        { ...odd, kind: 'session', resets_at: '' },
+        { ...odd, kind: 'weekly_all', resets_at: 1893456000 },
+        { ...odd, kind: 'weekly_all', resets_at: { at: 1 }, is_active: null },
+      ],
+    });
+  const usage = await new ClaudeProvider().fetchUsage();
+  assert.deepEqual(
+    usage.limits.map((l) => [l.resetsAt, l.active]),
+    [
+      [null, true],
+      [null, true],
+      [null, false],
+    ]
+  );
+  handler = (req, res) => json(res, 200, { five_hour: { utilization: 12, resets_at: '' } });
+  assert.equal((await new ClaudeProvider().fetchUsage()).limits[0].resetsAt, null);
+});
+
 test('Claude: モデル名の $( を分断し、アイコンとして解釈させない', async () => {
   handler = (req, res) =>
     json(res, 200, {

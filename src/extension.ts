@@ -1,7 +1,9 @@
+import * as os from 'os';
 import * as vscode from 'vscode';
 import { StatusBarManager } from './statusBar';
 import { ClaudeProvider } from './providers/claude';
 import { CodexProvider } from './providers/codex';
+import { SharedUsageStore, credentialScope } from './sharedUsage';
 import { UpdateChecker } from './update/checker';
 
 let manager: StatusBarManager | undefined;
@@ -11,7 +13,18 @@ export function activate(context: vscode.ExtensionContext): void {
   const extensionVersion: string =
     context.extension.packageJSON?.version ?? '0.0.0';
   const claude = new ClaudeProvider();
-  manager = new StatusBarManager([claude, new CodexProvider(extensionVersion)]);
+  const codex = new CodexProvider(extensionVersion);
+  // 他のウィンドウと取得結果を共有する。globalState はリモートのウィンドウとも共有されるため、
+  // 認証情報を読む場所(この拡張機能が動いている端末とファイルのパス)ごとに分ける。
+  const sharedUsage = new SharedUsageStore(context.globalState, (id) =>
+    credentialScope({
+      remoteName: vscode.env.remoteName,
+      hostname: os.hostname(),
+      wslDistro: process.env.WSL_DISTRO_NAME,
+      credentialsPath: (id === 'claude' ? claude : codex).getCredentialsPath(),
+    })
+  );
+  manager = new StatusBarManager([claude, codex], sharedUsage);
   const status = manager;
 
   const diagnostics = vscode.window.createOutputChannel('Claude & Codex Status');
