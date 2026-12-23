@@ -44,7 +44,7 @@ VS Code で `F5`（拡張機能のデバッグ実行）を押すと、コンパ�
 
 テストは `npm test` で実行します（コンパイルしてから `test/` を `node:test` で実行）。VSCode API は代役に差し替えるので、拡張機能ホストは起動せず、実際の API にも送りません。
 
-`package.json` の `overrides` で、`@vscode/vsce` が使う `minimatch` を脆弱性（GHSA-g3hv-75wg-m249）の修正版の 11 系に上げています。vsce は 10 系を指定していますが、11 系でも `.vsix` の中身が変わらないことを確かめています。vsce 自身が 11 系以上を使うようになったら、この `overrides` は外してください。
+`package.json` の `overrides` で、`@vscode/vsce` が使う `minimatch` を、脆弱性（GHSA-g3hv-75wg-m249 など）の修正版がある 11 系に上げています。vsce は 10 系を指定していますが、11 系でも `.vsix` の中身が変わらないことを確かめています。版は `devDependencies` の `minimatch` に書き、`overrides` からは `$minimatch` で参照します（`overrides` に直接書くと、Dependabot が更新できず失敗するため）。vsce 自身が修正版の 11 系以上を使うようになったら、`overrides` と `devDependencies` の `minimatch` を両方外してください。
 
 ### 構成
 
