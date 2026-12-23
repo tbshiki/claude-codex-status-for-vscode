@@ -14,6 +14,17 @@
 - ユーザーへの応答、進捗、検証結果は日本語で記述する。
 - 不明点が軽微なら安全な仮定を明示して進め、結果に影響する判断だけを確認する。
 
+## 言語
+
+海外の利用者にも使ってもらうため、公開の場で目に入るものは英語を主にする。
+
+- 英語で書くもの: `README.md`、`SECURITY.md`、コミットメッセージ、Pull Request、リポジトリの説明文、拡張機能の既定の文言。
+- 英語と日本語を併記するもの: リリースノート（英語を先、日本語を後）。
+- 日本語のままにするもの: `AGENTS.md`、`skills/`、`docs/`、コードのコメント、テストの名前。
+- `README.md` と `README.ja.md`、`SECURITY.md` と `SECURITY.ja.md` は同じ内容に保つ。片方を直したら、もう片方も同じコミットで直す。
+- 利用者に見せる文言は英語で `vscode.l10n.t` に渡し、日本語の訳を `l10n/bundle.l10n.ja.json` に足す。`package.json` の文言は `package.nls.json` と `package.nls.ja.json` に置く。
+- Issue や Pull Request には、相手が使った言語で返す。
+
 ## 作業規約
 
 - 作業開始時に `git status --short` を確認し、既存の未コミット変更を保持する。
@@ -27,9 +38,9 @@
 
 - このリポジトリの Git 運用（ブランチ作成、コミット、マージ）は AI が主体的に行ってよい。
 - 機能変更やバージョン・設定などのアップデートがある場合は、影響範囲に応じた検証と拡張機能のビルド（通常は `npm run package`）まで AI が実施する。
-- 基本の流れは「（必要なら作業用ブランチを作成）→ 日本語でコミット」まで。タスクが完了しても、その場では `main` へマージしない。
+- 基本の流れは「（必要なら作業用ブランチを作成）→ 英語でコミット」まで。タスクが完了しても、その場では `main` へマージしない。
 - コミットメッセージは Conventional Commits 形式（`type: short description`）を使う。主な type は `feat`（機能追加）、`fix`（修正）、`docs`（文書）、`chore`（雑務・設定）、`refactor`（リファクタリング）、`test`（テスト）、`build`（ビルド）とする。
-- 例: `feat: 自動監視トグルを追加`、`fix: Codex残量の表示を修正`、`chore: AI開発ガイドラインを更新`
+- 例: `feat: add a toggle for automatic monitoring`、`fix: correct the remaining percentage for Codex`、`chore: update the AI development guidelines`
 - コミットメッセージの末尾に `Co-Authored-By:` を付ける。名前は実際に作業したモデルにする（例: `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`）。実行環境が帰属の行を指定している場合は、それをそのまま使う。モデル名を固定で書かない（モデルが替わると記述が古くなるため）。
 - コミット後は、ユーザーから別途止める指示がない限り、作業ブランチをリモートへプッシュする。外部公開操作のため、実行環境の承認が必要な場合はその承認を求める。
 - `main` へのマージは、これまでと異なるタスクを開始するタイミングで行う。次の依頼が現在の作業ブランチと無関係な場合、AI は現在の変更をコミット済みか確認し、作業ブランチを `main` へ `--no-ff` でマージしてから、新しい作業ブランチを作成して次の作業とコミットを行う。関連する続きの場合は、マージせず現在のブランチで継続する。
@@ -44,7 +55,7 @@
   1. `package.json` の版を上げた変更を `main` へ取り込む。
   2. ユーザーの確認を得てから、`main` のマージコミットに軽量タグ `vX.Y.Z` を付けて push する。
   3. workflow が `.vsix` をビルドし、ビルドの証明（build provenance）を付けて下書きのリリースに添付する。タグのコミットが `main` の履歴にない場合、タグと `package.json` の版が違う場合、テスト（`npm test`）が通らない場合は失敗する。
-  4. リリースノート（日本語、前の版からの変更点とインストール方法）を書き、`gh release edit vX.Y.Z --notes-file <file> --draft=false` で公開する。
+  4. リリースノート（英語を先、日本語を後に併記。前の版からの変更点とインストール方法）を書き、`gh release edit vX.Y.Z --notes-file <file> --draft=false` で公開する。
   5. `gh attestation verify` で添付の `.vsix` の証明を確かめる。
 - immutable releases を有効にしているため、公開後は添付ファイルとタグを変えられない。誤りは次の版で直す。
 - 拡張機能は、公開から 72 時間たつまで新しい版を利用者に案内しない（乗っ取りへの備え）。急ぎの修正でも、この待ち時間は変えない。
@@ -58,7 +69,7 @@
   - Pull Request と CI の `build` の成功を必須にする（承認は 0 件、マージ方法はマージコミットだけ）。こちらはリポジトリの admin だけが bypass できるので、ローカルで `--no-ff` マージして push する運用はそのまま使える。
 - `.github/workflows/build.yml` のジョブ名 `build` は ruleset の必須チェックになっている。変えるときは ruleset も直す。
 - マージ方法はマージコミットだけにし、マージ後のブランチは自動で削除する。
-- 脆弱性は非公開の報告（private vulnerability reporting）で受け付ける。窓口と、拡張機能が扱う認証情報・通信先は `SECURITY.md` に書く。
+- 脆弱性は非公開の報告（private vulnerability reporting）で受け付ける。窓口と、拡張機能が扱う認証情報・通信先は `SECURITY.md` と `SECURITY.ja.md` に書く。
 - CodeQL は default setup で動かす。secret scanning と push protection を有効にする。
 - Dependabot はアラートと security updates を有効にし、`.github/dependabot.yml` で npm と github-actions を毎週更新する（cooldown 7 日）。
 - Actions は GitHub 製の action だけを許可し、SHA での固定を必須にする。`GITHUB_TOKEN` の既定の権限は read にする。fork から来た Pull Request は、外部のコントリビューターすべてについて承認してから動かす。
