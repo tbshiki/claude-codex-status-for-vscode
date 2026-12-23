@@ -103,8 +103,8 @@ export class ClaudeProvider implements UsageProvider {
     } catch {
       throw new NotAuthenticatedError(
         'credentialsInvalid',
-        `認証情報ファイルの JSON を解析できませんでした (${credPath})`,
-        'ファイルが壊れている可能性があります。claude login をやり直すと再作成されます。'
+        vscode.l10n.t('Could not parse the credentials file as JSON ({0})', credPath),
+        vscode.l10n.t('The file may be corrupted. Running claude login again recreates it.')
       );
     }
 
@@ -117,9 +117,13 @@ export class ClaudeProvider implements UsageProvider {
     if (typeof token !== 'string' || token.length === 0) {
       throw new NotAuthenticatedError(
         'tokenMissing',
-        `認証情報に OAuth トークン (claudeAiOauth.accessToken) がありません (${credPath})`,
-        'この拡張機能は OAuth ログイン専用のエンドポイントを使うため、ANTHROPIC_API_KEY など ' +
-          'APIキー運用では残量を取得できません。claude login で OAuth ログインしてください。'
+        vscode.l10n.t(
+          'The credentials file has no OAuth token (claudeAiOauth.accessToken) ({0})',
+          credPath
+        ),
+        vscode.l10n.t(
+          'This extension uses an endpoint that only accepts OAuth logins, so it cannot show limits when you use an API key such as ANTHROPIC_API_KEY. Log in with OAuth by running claude login.'
+        )
       );
     }
 
@@ -137,9 +141,13 @@ export class ClaudeProvider implements UsageProvider {
     ) {
       throw new NotAuthenticatedError(
         'tokenExpired',
-        `アクセストークンの有効期限が切れています (期限 ${new Date(expiresAt).toLocaleString()})`,
-        'Claude Code CLI か公式拡張機能を起動するとトークンが自動更新され、次回の取得で自動的に復帰します。' +
-          'この拡張機能は OAuth トークンを自前で更新しないため、期限切れの間だけ残量を取得できません。'
+        vscode.l10n.t(
+          'The access token has expired (expired at {0})',
+          new Date(expiresAt).toLocaleString()
+        ),
+        vscode.l10n.t(
+          'Start the Claude Code CLI or the official extension to refresh the token; the display recovers on the next fetch. This extension does not refresh OAuth tokens itself, so it cannot show limits while the token is expired.'
+        )
       );
     }
     return token;
@@ -172,7 +180,7 @@ export class ClaudeProvider implements UsageProvider {
             if (received > MAX_RESPONSE_BYTES) {
               // destroy には理由を渡す。省略しても切断として 'error' には来るが、
               // ECONNRESET(socket hang up)に化けて中断理由が失われる。
-              aborted = new Error('レスポンスサイズが上限を超えました');
+              aborted = new Error(vscode.l10n.t('The response exceeded the size limit'));
               req.destroy(aborted);
             }
           });
@@ -182,7 +190,12 @@ export class ClaudeProvider implements UsageProvider {
             reject(
               aborted ??
                 new NetworkError(
-                  `応答の受信中に接続が切れました${err ? ` (${networkDetail(err)})` : ''}`
+                  err
+                    ? vscode.l10n.t(
+                        'The connection was lost while receiving the response ({0})',
+                        networkDetail(err)
+                      )
+                    : vscode.l10n.t('The connection was lost while receiving the response')
                 )
             );
           };
@@ -199,38 +212,41 @@ export class ClaudeProvider implements UsageProvider {
               try {
                 resolve(JSON.parse(data));
               } catch {
-                reject(new Error('レスポンスのJSON解析に失敗しました'));
+                reject(new Error(vscode.l10n.t('Could not parse the response as JSON')));
               }
             } else if (status === 401 || status === 403) {
               reject(
                 new NotAuthenticatedError(
                   'tokenRejected',
-                  `アクセストークンが拒否されました (HTTP ${status})`,
-                  'トークンが失効している可能性があります。Claude Code CLI か公式拡張機能を起動すると' +
-                    'トークンが自動更新され、次回の取得で復帰します。解消しない場合は claude login で再認証してください。'
+                  vscode.l10n.t('The access token was rejected (HTTP {0})', status),
+                  vscode.l10n.t(
+                    'The token may have been revoked. Start the Claude Code CLI or the official extension to refresh it; the display recovers on the next fetch. If that does not help, run claude login to log in again.'
+                  )
                 )
               );
             } else if (status === 429) {
               reject(
                 new RateLimitError(
-                  'レート制限(HTTP 429)',
+                  vscode.l10n.t('Rate limited (HTTP 429)'),
                   parseRetryAfter(res.headers['retry-after'])
                 )
               );
             } else {
-              reject(new Error(`使用状況を取得できませんでした (HTTP ${status})`));
+              reject(new Error(vscode.l10n.t('Could not fetch usage (HTTP {0})', status)));
             }
           });
         }
       );
       req.on('timeout', () => {
-        aborted = new NetworkError('使用状況の取得がタイムアウトしました');
+        aborted = new NetworkError(vscode.l10n.t('Fetching usage timed out'));
         req.destroy(aborted);
       });
       // https.request の 'error' は接続レベルの失敗(DNS/接続拒否/TLS/切断)でのみ
       // 発火する。HTTP ステータス起因のエラーはここへ来ないため、到達不能とみなせる。
       req.on('error', (err) => {
-        reject(aborted ?? new NetworkError(`接続に失敗しました (${networkDetail(err)})`));
+        reject(
+          aborted ?? new NetworkError(vscode.l10n.t('Could not connect ({0})', networkDetail(err)))
+        );
       });
       req.end();
     });
@@ -243,14 +259,14 @@ function readFailureToError(err: unknown, credPath: string): NotAuthenticatedErr
   if (code === 'ENOENT' || code === 'ENOTDIR') {
     return new NotAuthenticatedError(
       'credentialsMissing',
-      `認証情報ファイルが見つかりません (${credPath})`,
+      vscode.l10n.t('The credentials file was not found ({0})', credPath),
       missingCredentialsHint()
     );
   }
   return new NotAuthenticatedError(
     'credentialsUnreadable',
-    `認証情報ファイルを読み取れませんでした (${code ?? errorText(err)})`,
-    'ファイルのアクセス権限を確認してください。'
+    vscode.l10n.t('Could not read the credentials file ({0})', code ?? errorText(err)),
+    vscode.l10n.t('Check the file permissions.')
   );
 }
 
@@ -259,13 +275,12 @@ function readFailureToError(err: unknown, credPath: string): NotAuthenticatedErr
  * このファイルを作らないことがあるため、その環境でだけ理由を補足する。
  */
 function missingCredentialsHint(): string {
-  const base =
-    'Claude Code CLI で claude login を実行してください。' +
-    '保存先が異なる場合は設定 claudeCodexStatus.claude.credentialsPath でパスを指定できます。';
+  const base = vscode.l10n.t(
+    'Run claude login in the Claude Code CLI. If the file is stored elsewhere, set its path in claudeCodexStatus.claude.credentialsPath.'
+  );
   if (process.platform === 'darwin') {
-    return (
-      'macOS の Claude Code は認証情報を Keychain に保存するため、ログイン済みでも' +
-      'このファイルが作られないことがあります。その場合、現状この拡張機能では残量を取得できません。' +
+    return vscode.l10n.t(
+      'On macOS, Claude Code stores credentials in the Keychain, so this file may not exist even when you are logged in. In that case this extension currently cannot show your limits. {0}',
       base
     );
   }
@@ -302,17 +317,18 @@ function mapLimit(l: RawLimit): UsageLimit {
 
   switch (l.kind) {
     case 'session':
-      return limit('セッション(5h)', '5h', utilization, resetsAt, true, active);
+      return limit(vscode.l10n.t('Session (5h)'), '5h', utilization, resetsAt, true, active);
     case 'weekly_all':
-      return limit('週(全体)', '7d', utilization, resetsAt, true, active);
+      return limit(vscode.l10n.t('Weekly (all models)'), '7d', utilization, resetsAt, true, active);
     case 'weekly_scoped':
       if (model) {
-        return limit(`週(${model})`, `${model} 7d`, utilization, resetsAt, false, active, model);
+        const label = vscode.l10n.t('Weekly ({0})', model);
+        return limit(label, `${model} 7d`, utilization, resetsAt, false, active, model);
       }
-      return limit('週(スコープ)', 'wk', utilization, resetsAt, false, active);
+      return limit(vscode.l10n.t('Weekly (scoped)'), 'wk', utilization, resetsAt, false, active);
     default: {
       // 未知の種類も表示だけはできるよう拾う(フェイルソフト)。
-      const name = model ?? sanitizeApiText(l.kind) ?? '不明';
+      const name = model ?? sanitizeApiText(l.kind) ?? vscode.l10n.t('Unknown');
       return limit(name, name, utilization, resetsAt, false, active, name);
     }
   }
@@ -340,12 +356,12 @@ function legacyLimits(raw: RawUsageResponse): UsageLimit[] {
   const out: UsageLimit[] = [];
   if (raw.five_hour) {
     out.push(
-      limit('セッション(5h)', '5h', clampPercent(raw.five_hour.utilization), toResetTime(raw.five_hour.resets_at), true, true)
+      limit(vscode.l10n.t('Session (5h)'), '5h', clampPercent(raw.five_hour.utilization), toResetTime(raw.five_hour.resets_at), true, true)
     );
   }
   if (raw.seven_day) {
     out.push(
-      limit('週(全体)', '7d', clampPercent(raw.seven_day.utilization), toResetTime(raw.seven_day.resets_at), true, true)
+      limit(vscode.l10n.t('Weekly (all models)'), '7d', clampPercent(raw.seven_day.utilization), toResetTime(raw.seven_day.resets_at), true, true)
     );
   }
   return out;

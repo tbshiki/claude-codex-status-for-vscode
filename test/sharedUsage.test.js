@@ -127,7 +127,7 @@ function open(a, states, name, random = () => 0, scope = () => 'here') {
 
 const texts = () => stub.liveItems('claude').map((i) => i.text);
 const fetchedTimes = () =>
-  stub.liveItems('claude').map((i) => /最終取得 (.*?)\n/.exec(i.tooltip.value)?.[1]);
+  stub.liveItems('claude').map((i) => /Last fetched (.*?)\n/.exec(i.tooltip.value)?.[1]);
 const same = (values) => new Set(values).size === 1;
 
 test('1ウィンドウ: 応答に時間がかかっても、送る時刻がばらついても、取得間隔ごとに取得する', async () => {
@@ -280,7 +280,7 @@ test('429: ほかのウィンドウも待機が明けるまで送らず、明け
   open(a, states, 'C', () => 0.9);
   await advance(MINUTE + 10 * SECOND);
   assert.equal(a.sent.length, 1);
-  assert.ok(texts().every((t) => t === '$(pulse) Claude: 待機中 $(clock)'), texts().join(' / '));
+  assert.ok(texts().every((t) => t === '$(pulse) Claude: Waiting $(clock)'), texts().join(' / '));
   await advance(8 * MINUTE + 50 * SECOND);
   assert.equal(a.sent.length, 1);
   await advance(30 * SECOND);
@@ -351,7 +351,7 @@ test('429: 待機中の手動の更新が成功したら、ほかのウィンド
   const first = open(a, states, 'A');
   open(a, states, 'B', () => 0.5);
   await advance(70 * SECOND);
-  assert.match(texts()[1], /待機中/);
+  assert.match(texts()[1], /Waiting/);
   void first.refresh('claude', { manual: true });
   await advance(70 * SECOND);
   assert.deepEqual(texts(), ['$(pulse) Claude 5h : 99%', '$(pulse) Claude 5h : 99%']);
@@ -360,8 +360,8 @@ test('429: 待機中の手動の更新が成功したら、ほかのウィンド
 });
 
 for (const [name, error, text] of [
-  ['接続不可', () => new NetworkError('down'), /接続不可/],
-  ['認証エラー', () => new NotAuthenticatedError('tokenRejected', 'x'), /要再ログイン/],
+  ['接続不可', () => new NetworkError('down'), /Unreachable/],
+  ['認証エラー', () => new NotAuthenticatedError('tokenRejected', 'x'), /Log in again/],
 ]) {
   test(`${name}は共有せず、ウィンドウごとに確かめる`, async () => {
     const a = api();
@@ -386,9 +386,9 @@ test('認証エラーのあと、それより前に共有した値へは戻さ�
   a.next = [new NotAuthenticatedError('tokenRejected', 'x')];
   void m.refresh('claude', { manual: true });
   await advance(5 * SECOND);
-  assert.match(texts()[0], /要再ログイン/);
+  assert.match(texts()[0], /Log in again/);
   await advance(2 * MINUTE);
-  assert.match(texts()[0], /要再ログイン/);
+  assert.match(texts()[0], /Log in again/);
   assert.equal(a.sent.length, 2);
   // 監視の再開では、共有した値が新しくても自分で確かめ直す。
   m.toggleProviderMonitoring('claude');
@@ -431,7 +431,7 @@ test('認証情報のパスを変えたら、前のパスの値や待機を使�
   a.next = [new RateLimitError('429', 30 * MINUTE)];
   const m = open(a, globalStates(), 'A', () => 0, () => scope);
   await advance(10 * SECOND);
-  assert.match(texts()[0], /待機中/);
+  assert.match(texts()[0], /Waiting/);
   scope = 'after';
   m.restartPolling();
   await advance(10 * SECOND);

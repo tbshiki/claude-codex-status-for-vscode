@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  UpdateError,
   compareVersions,
   parseGitHubRepository,
   parseVersion,
@@ -49,4 +50,11 @@ test('parseGitHubRepository は GitHub の https の URL だけを受け付け�
   assert.equal(parseGitHubRepository('https://github.com.example.com/owner/repo'), undefined);
   assert.equal(parseGitHubRepository('git@github.com:owner/repo.git'), undefined);
   assert.equal(parseGitHubRepository(undefined), undefined);
+});
+
+test('UpdateError は英語の文言に値を埋め、訳を引くための原文と値も持つ', () => {
+  const err = new UpdateError('Could not fetch the latest release (HTTP {0})', 500);
+  assert.equal(err.message, 'Could not fetch the latest release (HTTP 500)');
+  assert.equal(err.template, 'Could not fetch the latest release (HTTP {0})');
+  assert.deepEqual(err.args, [500]);
 });

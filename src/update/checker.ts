@@ -6,6 +6,7 @@ import {
   GitHubRateLimitError,
   GitHubRepository,
   LatestRelease,
+  UpdateError,
   compareVersions,
   downloadVerifiedAsset,
   fetchLatestRelease,
@@ -124,7 +125,11 @@ export class UpdateChecker implements vscode.Disposable {
   private runExclusive(task: () => Promise<void>): Promise<void> {
     if (!this.checking) {
       this.checking = task()
-        .catch((err) => this.appendLog(`アップデートの確認で想定外のエラー: ${errorMessage(err)}`))
+        .catch((err) =>
+          this.appendLog(
+            vscode.l10n.t('Unexpected error while checking for updates: {0}', errorMessage(err))
+          )
+        )
         .finally(() => {
           this.checking = undefined;
         });
@@ -136,7 +141,9 @@ export class UpdateChecker implements vscode.Disposable {
     if (!this.repository) {
       if (manual) {
         void vscode.window.showWarningMessage(
-          'package.json の repository が GitHub ではないため、アップデートを確認できません。'
+          vscode.l10n.t(
+            'Cannot check for updates because the repository in package.json is not on GitHub.'
+          )
         );
       }
       return;
@@ -149,10 +156,11 @@ export class UpdateChecker implements vscode.Disposable {
       latest = await fetchLatestRelease(this.repository, this.assetBaseName, this.userAgent);
     } catch (err) {
       const message = errorMessage(err);
-      this.appendLog(`アップデートの確認に失敗しました: ${message}`);
+      const failed = vscode.l10n.t('Could not check for updates: {0}', message);
+      this.appendLog(failed);
       if (manual) {
         void vscode.window.showWarningMessage(
-          err instanceof GitHubRateLimitError ? message : `アップデートの確認に失敗しました: ${message}`
+          err instanceof GitHubRateLimitError ? message : failed
         );
       }
       return;
@@ -161,21 +169,41 @@ export class UpdateChecker implements vscode.Disposable {
     const diff = compareVersions(latest.version, this.currentVersion);
     if (diff === undefined) {
       // 手元のビルドなど、版が X.Y.Z の形でないと比べられない。
-      this.appendLog(`版を比較できません(現在 v${this.currentVersion}、最新リリース v${latest.version})`);
+      this.appendLog(
+        vscode.l10n.t(
+          'Cannot compare versions (current: v{0}, latest release: v{1})',
+          this.currentVersion,
+          latest.version
+        )
+      );
       if (manual) {
         void vscode.window.showWarningMessage(
-          `現在の版 v${this.currentVersion} と公開中の最新 v${latest.version} を比較できませんでした。`
+          vscode.l10n.t(
+            'Could not compare the current version v{0} with the latest release v{1}.',
+            this.currentVersion,
+            latest.version
+          )
         );
       }
       return;
     }
     if (diff <= 0) {
-      this.appendLog(`最新リリースは v${latest.version}(現在 v${this.currentVersion})`);
+      this.appendLog(
+        vscode.l10n.t(
+          'The latest release is v{0} (current: v{1})',
+          latest.version,
+          this.currentVersion
+        )
+      );
       if (manual) {
         void vscode.window.showInformationMessage(
           diff === 0
-            ? `Claude & Codex Status は最新です(v${this.currentVersion})。`
-            : `Claude & Codex Status は最新です(現在 v${this.currentVersion}、公開中の最新は v${latest.version})。`
+            ? vscode.l10n.t('Claude & Codex Status is up to date (v{0}).', this.currentVersion)
+            : vscode.l10n.t(
+                'Claude & Codex Status is up to date (current: v{0}, latest release: v{1}).',
+                this.currentVersion,
+                latest.version
+              )
         );
       }
       return;
@@ -183,10 +211,12 @@ export class UpdateChecker implements vscode.Disposable {
 
     const installed = this.installedVersion;
     if (installed && (compareVersions(latest.version, installed) ?? 1) <= 0) {
-      this.appendLog(`v${installed} はインストール済みで、再読み込みを待っています`);
+      this.appendLog(vscode.l10n.t('v{0} is installed and waiting for a reload', installed));
       if (manual) {
         void this.promptReload(installed).catch((err) =>
-          this.appendLog(`再読み込みの案内で想定外のエラー: ${errorMessage(err)}`)
+          this.appendLog(
+            vscode.l10n.t('Unexpected error while prompting for a reload: {0}', errorMessage(err))
+          )
         );
       }
       return;
@@ -195,39 +225,70 @@ export class UpdateChecker implements vscode.Disposable {
     const waitMs = remainingCooldownMs(latest.publishedAt, Date.now(), RELEASE_COOLDOWN_MS);
     if (waitMs > 0) {
       const waitHours = Math.ceil(waitMs / (60 * 60 * 1000));
-      const reason =
+      this.appendLog(
         latest.publishedAt === undefined
-          ? '公開日時を確認できない'
-          : `公開から ${RELEASE_COOLDOWN_HOURS} 時間たっていない(あと約 ${waitHours} 時間)`;
-      this.appendLog(`v${latest.version} は${reason}ため、まだ案内しません`);
+          ? vscode.l10n.t(
+              'Not offering v{0} yet because its release time could not be confirmed',
+              latest.version
+            )
+          : vscode.l10n.t(
+              'Not offering v{0} yet because it was released less than {1} hours ago (about {2} h left)',
+              latest.version,
+              RELEASE_COOLDOWN_HOURS,
+              waitHours
+            )
+      );
       if (manual) {
         void this.notifyCooldown(latest, waitHours).catch((err) =>
-          this.appendLog(`アップデートの案内で想定外のエラー: ${errorMessage(err)}`)
+          this.appendLog(
+            vscode.l10n.t(
+              'Unexpected error while showing update information: {0}',
+              errorMessage(err)
+            )
+          )
         );
       }
       return;
     }
 
     if (!manual && this.context.globalState.get<string>(SKIPPED_VERSION_KEY) === latest.version) {
-      this.appendLog(`v${latest.version} はスキップ済みのため通知しません`);
+      this.appendLog(
+        vscode.l10n.t('Not notifying about v{0} because it was skipped', latest.version)
+      );
       return;
     }
     // 通知を待つ間も次の確認を止めないよう、応答は待たない。
     // 通知の先(導入・ブラウザを開く等)の失敗は、ここで受け止めて記録だけにする。
     void this.notify(latest).catch((err) =>
-      this.appendLog(`アップデートの通知の処理で想定外のエラー: ${errorMessage(err)}`)
+      this.appendLog(
+        vscode.l10n.t(
+          'Unexpected error while handling the update notification: {0}',
+          errorMessage(err)
+        )
+      )
     );
   }
 
   /** 手動の確認で、公開から間もない版が見つかったときの案内。ここからは導入させない。 */
   private async notifyCooldown(latest: LatestRelease, waitHours: number): Promise<void> {
-    const notes = 'リリースノート';
+    const notes = vscode.l10n.t('Release Notes');
     const detail =
       latest.publishedAt === undefined
-        ? '公開日時を確認できないため、ここからのインストールは案内しません。'
-        : `安全のため、公開から ${RELEASE_COOLDOWN_HOURS} 時間たつまではここからのインストールを案内しません(あと約 ${waitHours} 時間)。`;
+        ? vscode.l10n.t(
+            'Installing from here is not offered because the release time could not be confirmed.'
+          )
+        : vscode.l10n.t(
+            'For safety, installing from here is not offered until {0} hours after the release (about {1} h left).',
+            RELEASE_COOLDOWN_HOURS,
+            waitHours
+          );
     const choice = await vscode.window.showInformationMessage(
-      `Claude & Codex Status の新しいバージョン v${latest.version} が公開されています(現在 v${this.currentVersion})。${detail}`,
+      vscode.l10n.t(
+        'Claude & Codex Status v{0} is available (current: v{1}). {2}',
+        latest.version,
+        this.currentVersion,
+        detail
+      ),
       notes
     );
     if (choice === notes) {
@@ -236,12 +297,16 @@ export class UpdateChecker implements vscode.Disposable {
   }
 
   private async notify(latest: LatestRelease): Promise<void> {
-    const install = 'インストール';
-    const notes = 'リリースノート';
-    const skip = 'このバージョンをスキップ';
+    const install = vscode.l10n.t('Install');
+    const notes = vscode.l10n.t('Release Notes');
+    const skip = vscode.l10n.t('Skip This Version');
     const actions = latest.vsix ? [install, notes, skip] : [notes, skip];
     const choice = await vscode.window.showInformationMessage(
-      `Claude & Codex Status の新しいバージョン v${latest.version} が公開されています(現在 v${this.currentVersion})。`,
+      vscode.l10n.t(
+        'Claude & Codex Status v{0} is available (current: v{1}).',
+        latest.version,
+        this.currentVersion
+      ),
       ...actions
     );
     if (choice === install) {
@@ -265,10 +330,10 @@ export class UpdateChecker implements vscode.Disposable {
       await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: `Claude & Codex Status v${latest.version} をインストールしています…`,
+          title: vscode.l10n.t('Installing Claude & Codex Status v{0}…', latest.version),
         },
         async (progress) => {
-          progress.report({ message: 'ダウンロード中' });
+          progress.report({ message: vscode.l10n.t('Downloading') });
           const bytes = await downloadVerifiedAsset(asset, this.userAgent);
           // VSCode が .vsix を導入できるのは file: (リモート接続時は vscode-remote:)の場所だけ。
           // globalStorageUri は vscode-userdata: のことがあり "No Servers" で拒否されるため、
@@ -276,7 +341,7 @@ export class UpdateChecker implements vscode.Disposable {
           dir = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-codex-status-'));
           const file = path.join(dir, `${this.assetBaseName}-${latest.version}.vsix`);
           await fs.writeFile(file, bytes);
-          progress.report({ message: 'インストール中' });
+          progress.report({ message: vscode.l10n.t('Installing') });
           await vscode.commands.executeCommand(
             'workbench.extensions.installExtension',
             vscode.Uri.file(file)
@@ -294,10 +359,14 @@ export class UpdateChecker implements vscode.Disposable {
     }
 
     if (failure !== undefined) {
-      this.appendLog(`v${latest.version} のインストールに失敗しました: ${failure}`);
-      const open = 'リリースページを開く';
+      this.appendLog(vscode.l10n.t('Could not install v{0}: {1}', latest.version, failure));
+      const open = vscode.l10n.t('Open Release Page');
       const choice = await vscode.window.showErrorMessage(
-        `Claude & Codex Status v${latest.version} のインストールに失敗しました: ${failure}`,
+        vscode.l10n.t(
+          'Could not install Claude & Codex Status v{0}: {1}',
+          latest.version,
+          failure
+        ),
         open
       );
       if (choice === open) {
@@ -307,14 +376,17 @@ export class UpdateChecker implements vscode.Disposable {
     }
 
     this.installedVersion = latest.version;
-    this.appendLog(`v${latest.version} をインストールしました`);
+    this.appendLog(vscode.l10n.t('Installed v{0}', latest.version));
     await this.promptReload(latest.version);
   }
 
   private async promptReload(version: string): Promise<void> {
-    const reload = '再読み込み';
+    const reload = vscode.l10n.t('Reload');
     const choice = await vscode.window.showInformationMessage(
-      `Claude & Codex Status v${version} をインストールしました。ウィンドウを再読み込みすると有効になります。`,
+      vscode.l10n.t(
+        'Claude & Codex Status v{0} has been installed. Reload the window to activate it.',
+        version
+      ),
       reload
     );
     if (choice === reload) {
@@ -328,5 +400,8 @@ export class UpdateChecker implements vscode.Disposable {
 }
 
 function errorMessage(err: unknown): string {
+  if (err instanceof UpdateError) {
+    return vscode.l10n.t(err.template, ...err.args);
+  }
   return err instanceof Error ? err.message : String(err);
 }

@@ -81,7 +81,7 @@ test('orca: Orca に合わせた書式で、見出しは左端の項目にだけ
   await m.refresh();
   assert.equal(
     stub.liveItem('claude').text,
-    '使用済み  $(pulse) Claude ▰▰▱▱▱ 33% 2h 17m · 94% 27m $(error) · 37% Fable'
+    'Used  $(pulse) Claude ▰▰▱▱▱ 33% 2h 17m · 94% 27m $(error) · 37% Fable'
   );
   assert.equal(stub.liveItem('codex').text, '$(zap) Codex ▱▱▱▱▱ 0% 4h 58m · 43% 2d 7h');
 
@@ -89,7 +89,7 @@ test('orca: Orca に合わせた書式で、見出しは左端の項目にだけ
   m.syncDisplayModeFromConfig();
   assert.equal(
     stub.liveItem('claude').text,
-    '残り  $(pulse) Claude ▰▰▰▱▱ 67% 2h 17m · 6% 27m $(error) · 63% Fable'
+    'Remaining  $(pulse) Claude ▰▰▰▱▱ 67% 2h 17m · 6% 27m $(error) · 63% Fable'
   );
 });
 
@@ -100,7 +100,7 @@ test('orca: 左端の項目が監視停止で消えたら、見出しは次の�
   await m.refresh();
   m.toggleProviderMonitoring('claude');
   assert.equal(stub.liveItem('claude').visible, false);
-  assert.equal(stub.liveItem('codex').text, '使用済み  $(zap) Codex ▱▱▱▱▱ 0% 4h 58m · 43% 2d 7h');
+  assert.equal(stub.liveItem('codex').text, 'Used  $(zap) Codex ▱▱▱▱▱ 0% 4h 58m · 43% 2d 7h');
 });
 
 test('minimal / verbose: 枠の名前とパーセント、verbose はリセットまでの時間も出す', async () => {
@@ -111,7 +111,7 @@ test('minimal / verbose: 枠の名前とパーセント、verbose はリセッ�
   m.rerender();
   assert.equal(
     stub.liveItem('codex').text,
-    '$(zap) Codex 5h : 100% (4時間58分後)  7d : 57% (2日7時間後)'
+    '$(zap) Codex 5h : 100% (in 4h 58m)  7d : 57% (in 2d 7h)'
   );
 });
 
@@ -121,9 +121,9 @@ test('残り時間の表示は、取得しなくても1分ごとに描き直す'
   const m = manager([p]);
   m.start();
   await flush();
-  assert.match(stub.liveItem('codex').text, /0時間10分後/);
+  assert.match(stub.liveItem('codex').text, /in 0h 10m/);
   await advance(2 * MINUTE);
-  assert.match(stub.liveItem('codex').text, /0時間8分後/);
+  assert.match(stub.liveItem('codex').text, /in 0h 8m/);
   assert.equal(p.calls, 1);
 });
 
@@ -270,7 +270,7 @@ test('429: 定期取得を待たず、バックオフが明けた時点で再取
   const m = manager([claude]);
   m.start();
   await flush();
-  assert.match(stub.liveItem('claude').text, /待機中/);
+  assert.match(stub.liveItem('claude').text, /Waiting/);
   await advance(59_000);
   assert.equal(claude.calls, 1);
   await advance(2_000);
@@ -395,5 +395,34 @@ test('失敗しても直近の値を残し、原因をアイコンで示す', as
   // 認証の失敗では古い値を出さない。
   claude.next = [() => Promise.reject(new NotAuthenticatedError('tokenRejected', 'rejected'))];
   await m.refresh();
-  assert.equal(stub.liveItem('claude').text, '$(pulse) Claude: 要再ログイン $(key)');
+  assert.equal(stub.liveItem('claude').text, '$(pulse) Claude: Log in again $(key)');
+});
+
+/** ホバーの表の、見出しの行と枠の行。 */
+const tableRows = () =>
+  stub
+    .liveItem('codex')
+    .tooltip.value.split('\n')
+    .filter((line) => line.startsWith('|') && !line.startsWith('| :--'));
+
+test('ホバー: 残量、リセットまでの時間、時刻を表に出す(英語)', async () => {
+  const m = manager([provider('codex', [limit('5h', 40, 137), limit('7d', 43, 2 * 1440 + 7 * 60)])]);
+  await m.refresh();
+  const [header, session, weekly] = tableRows();
+  assert.equal(header, '| Limit | Remaining | Resets |');
+  assert.match(session, /^\| 5h \| ▰{6}▱{4} 60% left \| in 2h 17m \(/);
+  // 別の日の時刻は、月と日の順を取り違えないよう月の名前で書く。
+  assert.match(weekly, /^\| 7d \| ▰{6}▱{4} 57% left \| in 2d 7h \(Jan \d, \d{1,2}:\d{2}\) \|$/);
+});
+
+test('表示言語が日本語なら、バーとホバーを日本語で出す', async () => {
+  stub.setLanguage('ja');
+  stub.config.style = 'orca';
+  const m = manager([provider('codex', [limit('5h', 40, 137), limit('7d', 43, 2 * 1440 + 7 * 60)])]);
+  await m.refresh();
+  assert.match(stub.liveItem('codex').text, /^残り {2}\$\(zap\) Codex /);
+  const [header, session, weekly] = tableRows();
+  assert.equal(header, '| 枠 | 残量 | リセット |');
+  assert.match(session, /^\| 5h \| ▰{6}▱{4} 残量 60% \| 2時間17分後 \(/);
+  assert.match(weekly, /^\| 7d \| ▰{6}▱{4} 残量 57% \| 2日7時間後 \(1\/\d \d{1,2}時\d{2}分\) \|$/);
 });

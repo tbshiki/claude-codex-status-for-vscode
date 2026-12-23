@@ -1,7 +1,7 @@
 {
   "name": "claude-codex-status",
   "displayName": "Claude & Codex Status",
-  "description": "Claude Code と OpenAI Codex CLI のレート残量(5時間枠/週枠)をVSCodeのステータスバーに常時表示します",
+  "description": "%extension.description%",
   "version": "0.2.21",
   "publisher": "local",
   "license": "MIT",
@@ -19,10 +19,11 @@
     "onStartupFinished"
   ],
   "main": "./out/extension.js",
+  "l10n": "./l10n",
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "信頼されていないワークスペースでも動作しますが、認証情報ファイルのパス設定はユーザー設定の値のみ使用します。",
+      "description": "%untrustedWorkspaces.description%",
       "restrictedConfigurations": [
         "claudeCodexStatus.claude.credentialsPath",
         "claudeCodexStatus.codex.authPath"
@@ -33,40 +34,40 @@
     "commands": [
       {
         "command": "claudeCodexStatus.refresh",
-        "title": "Claude & Codex: 今すぐ更新"
+        "title": "%command.refresh.title%"
       },
       {
         "command": "claudeCodexStatus.refreshClaude",
-        "title": "Claude & Codex: Claudeのみ更新"
+        "title": "%command.refreshClaude.title%"
       },
       {
         "command": "claudeCodexStatus.refreshCodex",
-        "title": "Claude & Codex: Codexのみ更新"
+        "title": "%command.refreshCodex.title%"
       },
       {
         "command": "claudeCodexStatus.toggleClaudeMonitoring",
-        "title": "Claude & Codex: Claude自動監視を停止／再開"
+        "title": "%command.toggleClaudeMonitoring.title%"
       },
       {
         "command": "claudeCodexStatus.toggleCodexMonitoring",
-        "title": "Claude & Codex: Codex自動監視を停止／再開"
+        "title": "%command.toggleCodexMonitoring.title%"
       },
       {
         "command": "claudeCodexStatus.toggleDisplayMode",
-        "title": "Claude & Codex: 残量表示／使用率表示を切替"
+        "title": "%command.toggleDisplayMode.title%"
       },
       {
         "command": "claudeCodexStatus.toggleAlertColors",
-        "title": "Claude & Codex: ステータスバーの警告色を有効／無効"
+        "title": "%command.toggleAlertColors.title%"
       },
       {
         "command": "claudeCodexStatus.showRawUsage",
-        "title": "Claude & Codex: 生の使用状況を表示(診断)"
+        "title": "%command.showRawUsage.title%"
       },
       {
         "command": "claudeCodexStatus.checkForUpdates",
         "category": "Claude & Codex",
-        "title": "アップデートを確認"
+        "title": "%command.checkForUpdates.title%"
       }
     ],
     "menus": {
@@ -86,29 +87,29 @@
           "default": 300,
           "minimum": 60,
           "maximum": 86400,
-          "description": "残量を取得する間隔(秒)。利用率はゆっくり変化するため、Claude側の負荷を避けて既定は300秒(5分)。短くすると429(レート制限)になりやすくなります(下限60秒、上限86400秒)。"
+          "description": "%config.pollIntervalSeconds.description%"
         },
         "claudeCodexStatus.providers.claude": {
           "type": "boolean",
           "default": true,
-          "description": "Claude の残量をステータスバーに表示します。"
+          "description": "%config.providers.claude.description%"
         },
         "claudeCodexStatus.providers.codex": {
           "type": "boolean",
           "default": true,
-          "description": "Codex の残量をステータスバーに表示します。"
+          "description": "%config.providers.codex.description%"
         },
         "claudeCodexStatus.claude.credentialsPath": {
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Claude の credentials.json のパスを明示指定する場合に設定します(通常は空欄でOK)。"
+          "description": "%config.claude.credentialsPath.description%"
         },
         "claudeCodexStatus.codex.authPath": {
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Codex の auth.json のパスを明示指定する場合に設定します(通常は空欄でOK)。"
+          "description": "%config.codex.authPath.description%"
         },
         "claudeCodexStatus.style": {
           "type": "string",
@@ -118,12 +119,12 @@
             "orca"
           ],
           "enumDescriptions": [
-            "枠の名前とパーセントだけを表示します(例: 5h : 62%)。",
-            "リセットまでの残り時間も表示します(例: 5h : 62% (2時間17分後))。",
-            "Orca のステータスバーに合わせた表示にします(例: 使用済み ▰▰▱▱▱ 33% 2h 17m · 94% 27m · 37% Fable)。先頭の見出しは displayMode に応じて「残り」または「使用済み」になります。"
+            "%config.style.minimal%",
+            "%config.style.verbose%",
+            "%config.style.orca%"
           ],
           "default": "minimal",
-          "description": "ステータスバーの表示スタイル。"
+          "description": "%config.style.description%"
         },
         "claudeCodexStatus.statusBarAlignment": {
           "type": "string",
@@ -132,11 +133,11 @@
             "left"
           ],
           "enumDescriptions": [
-            "ステータスバーの右側に表示します。",
-            "ステータスバーの左側に表示します。既定では Git のブランチ表示より左(リモートの表示のすぐ右)に置きます。"
+            "%config.statusBarAlignment.right%",
+            "%config.statusBarAlignment.left%"
           ],
           "default": "right",
-          "description": "ステータスバーのどちら側に表示するか。変更はすぐに反映されます。"
+          "description": "%config.statusBarAlignment.description%"
         },
         "claudeCodexStatus.statusBarPriority": {
           "type": [
@@ -144,7 +145,7 @@
             "null"
           ],
           "default": null,
-          "description": "同じ側の中での並び順(優先度)。大きいほど左に表示されます。null(既定)なら、右側では 100、左側では 1000000(Git のブランチ表示より左)を使います。左側でブランチ表示より右に置きたい場合は 100 などを指定してください。"
+          "description": "%config.statusBarPriority.description%"
         },
         "claudeCodexStatus.displayMode": {
           "type": "string",
@@ -153,36 +154,36 @@
             "used"
           ],
           "enumDescriptions": [
-            "残量(あと何%使えるか)を表示します。",
-            "使用率(何%使ったか)を表示します。"
+            "%config.displayMode.remaining%",
+            "%config.displayMode.used%"
           ],
           "default": "remaining",
-          "description": "パーセント表示の種類。Claude と Codex の両方に共通で適用され、ホバー内のリンクからも切り替えできます。"
+          "description": "%config.displayMode.description%"
         },
         "claudeCodexStatus.warningRemainingPercent": {
           "type": "number",
           "default": 30,
           "minimum": 0,
           "maximum": 100,
-          "description": "枠の残量がこの割合(%)を下回ると、ステータスバーの該当枠に警告アイコンを付け、ホバー内の該当行を黄色の文字色にします。0 で無効。"
+          "description": "%config.warningRemainingPercent.description%"
         },
         "claudeCodexStatus.criticalRemainingPercent": {
           "type": "number",
           "default": 10,
           "minimum": 0,
           "maximum": 100,
-          "description": "枠の残量がこの割合(%)を下回ると、ステータスバーの該当枠にエラーアイコンを付け、ホバー内の該当行を赤色の文字色にします。0 で無効。"
+          "description": "%config.criticalRemainingPercent.description%"
         },
         "claudeCodexStatus.statusBarAlertColors": {
           "type": "boolean",
           "default": true,
-          "description": "残量逼迫時にステータスバーのテキスト色を黄/赤に変更します。ホバー内のリンクからも切り替えできます(アイコンとホバー内の色には影響しません)。"
+          "description": "%config.statusBarAlertColors.description%"
         },
         "claudeCodexStatus.updateCheck.enabled": {
           "type": "boolean",
           "default": true,
           "scope": "application",
-          "description": "起動後と24時間ごとに GitHub Releases で新しいバージョンを確認し、あれば通知します(通知の「インストール」を押したときだけ .vsix をダウンロードして導入します)。トークンなどの情報は送りません。手動の「アップデートを確認」(拡張機能ビューのこの拡張機能の右クリックメニュー、またはコマンドパレット)はこの設定に関係なく使えます。"
+          "description": "%config.updateCheck.enabled.description%"
         }
       }
     }
@@ -191,7 +192,7 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -w -p ./",
-    "test": "npm run compile && node --test test/github.test.js test/providers.test.js test/sharedUsage.test.js test/statusBar.test.js",
+    "test": "npm run compile && node --test test/github.test.js test/l10n.test.js test/providers.test.js test/sharedUsage.test.js test/statusBar.test.js",
     "package": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && vsce package --no-yarn --out dist/ && node scripts/prune-vsix.js"
   },
   "devDependencies": {

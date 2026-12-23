@@ -130,12 +130,16 @@ async function showRawUsage(
 ): Promise<void> {
   channel.clear();
   channel.show(true);
-  channel.appendLine(`[${new Date().toLocaleString()}] Claude usage を取得中…`);
+  channel.appendLine(
+    `[${new Date().toLocaleString()}] ${vscode.l10n.t('Fetching Claude usage…')}`
+  );
   try {
     const raw = await claude.fetchRaw();
-    channel.appendLine('--- /api/oauth/usage レスポンス ---');
+    channel.appendLine(vscode.l10n.t('--- /api/oauth/usage response ---'));
     channel.appendLine(JSON.stringify(raw, null, 2));
   } catch (err) {
-    channel.appendLine(`取得に失敗しました: ${err instanceof Error ? err.message : String(err)}`);
+    channel.appendLine(
+      vscode.l10n.t('Fetch failed: {0}', err instanceof Error ? err.message : String(err))
+    );
   }
 }

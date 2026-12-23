@@ -1,6 +1,7 @@
 /**
  * GitHub Releases から最新版の情報と .vsix を取得する。
- * VSCode API に依存しない(単体で動かして確かめられるようにする)。
+ * VSCode API に依存しない(単体で動かして確かめられるようにする)。利用者に見せる文言の翻訳は、
+ * UpdateError の template と args を使って呼び出し側(checker)で行う。
  *
  * - 通信先は api.github.com(最新リリースの情報)と github.com(.vsix の取得。
  *   GitHub の配信用ホストへリダイレクトされる)だけ。トークンなどの認証情報は送らない。
@@ -41,10 +42,27 @@ export interface LatestRelease {
   vsix?: ReleaseAsset;
 }
 
+/**
+ * 利用者に見せる失敗。message は英語で、template(英語の文言。{0} から順に args を埋める)を
+ * キーにして l10n/ の訳を引ける。
+ */
+export class UpdateError extends Error {
+  readonly args: (string | number)[];
+
+  constructor(
+    readonly template: string,
+    ...args: (string | number)[]
+  ) {
+    super(template.replace(/\{(\d+)\}/g, (match, index) => String(args[Number(index)] ?? match)));
+    this.name = 'UpdateError';
+    this.args = args;
+  }
+}
+
 /** GitHub API のレート制限(未認証は IP ごとに 60 回/時)に掛かった。 */
-export class GitHubRateLimitError extends Error {
+export class GitHubRateLimitError extends UpdateError {
   constructor() {
-    super('GitHub API のレート制限中です。しばらくしてから再試行してください。');
+    super('The GitHub API is rate limiting requests. Please try again later.');
     this.name = 'GitHubRateLimitError';
   }
 }
@@ -123,7 +141,12 @@ export function fetchLatestRelease(
     'X-GitHub-Api-Version': '2022-11-28',
     'User-Agent': userAgent,
   };
-  return withTimeout(API_TIMEOUT_MS, '最新リリースの取得', async (signal) => {
+  const failures = {
+    timeout: () => new UpdateError('Fetching the latest release timed out'),
+    connect: (cause: string) =>
+      new UpdateError('Could not connect to GitHub to fetch the latest release ({0})', cause),
+  };
+  return withTimeout(API_TIMEOUT_MS, failures, async (signal) => {
     const response = await fetch(url, { headers, signal });
     if (
       response.status === 429 ||
@@ -132,24 +155,24 @@ export function fetchLatestRelease(
       throw new GitHubRateLimitError();
     }
     if (response.status === 404) {
-      throw new Error('公開済みのリリースが見つかりません');
+      throw new UpdateError('No published release was found');
     }
     if (!response.ok) {
-      throw new Error(`最新リリースの取得に失敗しました (HTTP ${response.status})`);
+      throw new UpdateError('Could not fetch the latest release (HTTP {0})', response.status);
     }
     const raw: unknown = await response.json().catch((err: unknown) => {
       if (isAbort(err)) {
         throw err;
       }
-      throw new Error('最新リリースの応答を解析できませんでした');
+      throw new UpdateError('Could not parse the latest release response');
     });
     if (!isRecord(raw) || typeof raw.tag_name !== 'string') {
-      throw new Error('最新リリースの応答にタグ名がありません');
+      throw new UpdateError('The latest release response has no tag name');
     }
     const tagName = raw.tag_name;
     const parsed = parseVersion(tagName);
     if (!parsed) {
-      throw new Error('最新リリースのタグ名が想定外の形式です');
+      throw new UpdateError('The latest release has an unexpected tag name');
     }
     const version = parsed.join('.');
     const publishedAt =
@@ -172,28 +195,36 @@ export function downloadVerifiedAsset(
   asset: ReleaseAsset,
   userAgent: string
 ): Promise<Uint8Array> {
+  const tooLarge = () => new UpdateError('Canceled because the .vsix is larger than expected');
   if (asset.size > MAX_VSIX_BYTES) {
-    return Promise.reject(new Error('.vsix のサイズが想定より大きいため中止しました'));
+    return Promise.reject(tooLarge());
   }
   const headers = { Accept: 'application/octet-stream', 'User-Agent': userAgent };
-  return withTimeout(DOWNLOAD_TIMEOUT_MS, '.vsix のダウンロード', async (signal) => {
+  const failures = {
+    timeout: () => new UpdateError('Downloading the .vsix timed out'),
+    connect: (cause: string) =>
+      new UpdateError('Could not connect to GitHub to download the .vsix ({0})', cause),
+  };
+  return withTimeout(DOWNLOAD_TIMEOUT_MS, failures, async (signal) => {
     // github.com から GitHub の配信用ホストへリダイレクトされる。
     // 中身は最後に SHA-256 で確かめるため、リダイレクト先のホストは限定しない。
     const response = await fetch(asset.downloadUrl, { headers, signal, redirect: 'follow' });
     if (!response.ok) {
-      throw new Error(`.vsix のダウンロードに失敗しました (HTTP ${response.status})`);
+      throw new UpdateError('Could not download the .vsix (HTTP {0})', response.status);
     }
     if (!response.url.startsWith('https://')) {
-      throw new Error('.vsix のダウンロード先が https ではないため中止しました');
+      throw new UpdateError('Canceled because the .vsix download location is not https');
     }
     const declared = Number(response.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > MAX_VSIX_BYTES) {
-      throw new Error('.vsix のサイズが想定より大きいため中止しました');
+      throw tooLarge();
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
     const actual = createHash('sha256').update(bytes).digest('hex');
     if (actual !== asset.sha256) {
-      throw new Error('.vsix のハッシュ(SHA-256)がリリースの値と一致しないため中止しました');
+      throw new UpdateError(
+        'Canceled because the .vsix hash (SHA-256) does not match the value in the release'
+      );
     }
     return bytes;
   });
@@ -257,7 +288,7 @@ function normalizeDownloadUrl(value: unknown, repository: GitHubRepository): str
  */
 async function withTimeout<T>(
   timeoutMs: number,
-  what: string,
+  failures: { timeout: () => UpdateError; connect: (cause: string) => UpdateError },
   run: (signal: AbortSignal) => Promise<T>
 ): Promise<T> {
   const controller = new AbortController();
@@ -266,13 +297,13 @@ async function withTimeout<T>(
     return await run(controller.signal);
   } catch (err) {
     if (isAbort(err)) {
-      throw new Error(`${what}がタイムアウトしました`);
+      throw failures.timeout();
     }
     if (err instanceof TypeError) {
       // fetch の接続失敗は TypeError('fetch failed') になる。cause に詳しい原因が入る。
       const detail = (err as { cause?: unknown }).cause;
       const cause = detail instanceof Error ? detail.message : err.message;
-      throw new Error(`${what}で GitHub に接続できませんでした (${cause})`);
+      throw failures.connect(cause);
     }
     throw err;
   } finally {

@@ -79,9 +79,13 @@ function normalizeWhamUsage(raw: Record<string, any>): ProviderUsage {
   appendWhamWindow(limits, raw.primary_window, true);
   appendWhamWindow(limits, raw.secondary_window, false);
   if (limits.length === 0) {
-    throw new Error('Codex の利用状況にレート制限枠がありません');
+    throw noLimitsError();
   }
   return { limits };
+}
+
+function noLimitsError(): Error {
+  return new Error(vscode.l10n.t('The Codex usage response contains no rate limits'));
 }
 
 function appendWhamWindow(
@@ -106,15 +110,15 @@ function appendWhamWindow(
     : isSevenDay
       ? '7d'
       : primary
-        ? '全体'
+        ? vscode.l10n.t('Overall')
         : other?.shortLabel ?? '7d';
   const label = isFiveHour
-    ? 'セッション(5h)'
+    ? vscode.l10n.t('Session (5h)')
     : isSevenDay
-      ? '週'
+      ? vscode.l10n.t('Weekly')
       : primary
-        ? '全体'
-        : other?.label ?? '週';
+        ? vscode.l10n.t('Overall')
+        : other?.label ?? vscode.l10n.t('Weekly');
   const resetsAt = toIsoTimestamp(value.reset_at) ?? toIsoTimestampAfter(value.reset_after_seconds);
   // 表示側の契約に合わせ、他プロバイダと同じ「使用率」で格納する。
   limits.push({
@@ -127,7 +131,7 @@ function appendWhamWindow(
   });
 }
 
-/** 枠の長さ(秒)を「30d / 30日」「12h / 12時間」の名前にする。割り切れなければ undefined。 */
+/** 枠の長さ(秒)を「30d / 30-day」「12h / 12-hour」の名前にする。割り切れなければ undefined。 */
 function windowName(
   seconds: number | undefined
 ): { shortLabel: string; label: string } | undefined {
@@ -136,11 +140,11 @@ function windowName(
   }
   if (seconds % 86_400 === 0) {
     const days = seconds / 86_400;
-    return { shortLabel: `${days}d`, label: `${days}日` };
+    return { shortLabel: `${days}d`, label: vscode.l10n.t('{0}-day', days) };
   }
   if (seconds % 3_600 === 0) {
     const hours = seconds / 3_600;
-    return { shortLabel: `${hours}h`, label: `${hours}時間` };
+    return { shortLabel: `${hours}h`, label: vscode.l10n.t('{0}-hour', hours) };
   }
   return undefined;
 }
@@ -151,7 +155,7 @@ function windowName(
  */
 export function normalizeCodexRateLimits(raw: unknown): ProviderUsage {
   if (!isRecord(raw)) {
-    throw new Error('Codex の利用状況レスポンス形式が不正です');
+    throw new Error(vscode.l10n.t('The Codex usage response has an unexpected format'));
   }
 
   const response = raw as CodexRateLimitResponse;
@@ -169,14 +173,14 @@ export function normalizeCodexRateLimits(raw: unknown): ProviderUsage {
     if (!isRecord(bucket)) {
       continue;
     }
-    appendWindow(limits, bucket.primary, '5h', '5時間');
-    appendWindow(limits, bucket.secondary, '7d', '週');
+    appendWindow(limits, bucket.primary, '5h', vscode.l10n.t('{0}-hour', 5));
+    appendWindow(limits, bucket.secondary, '7d', vscode.l10n.t('Weekly'));
 
     const individual = bucket.individualLimit;
     if (isRecord(individual) && typeof individual.remainingPercent === 'number') {
       const resetsAt = toIsoTimestamp(individual.resetsAt);
       limits.push({
-        label: '契約枠',
+        label: vscode.l10n.t('Plan limit'),
         shortLabel: 'plan',
         utilization: clampPercent(100 - individual.remainingPercent),
         resetsAt,
@@ -187,7 +191,7 @@ export function normalizeCodexRateLimits(raw: unknown): ProviderUsage {
   }
 
   if (limits.length === 0) {
-    throw new Error('Codex の利用状況にレート制限枠がありません');
+    throw noLimitsError();
   }
   return { limits };
 }
@@ -205,7 +209,12 @@ function appendWindow(
     ? value.windowDurationMins
     : undefined;
   const shortLabel = duration === 10080 ? '7d' : duration === 300 ? '5h' : fallbackShortLabel;
-  const label = duration === 10080 ? '週' : duration === 300 ? 'セッション(5h)' : fallbackLabel;
+  const label =
+    duration === 10080
+      ? vscode.l10n.t('Weekly')
+      : duration === 300
+        ? vscode.l10n.t('Session (5h)')
+        : fallbackLabel;
   const utilization = clampPercent(value.usedPercent);
   limits.push({
     label,
@@ -226,15 +235,19 @@ async function readCodexAuth(authPath: string): Promise<{ accessToken: string; a
     if (code === 'ENOENT' || code === 'ENOTDIR') {
       throw new NotAuthenticatedError(
         'credentialsMissing',
-        `Codex の auth.json が見つかりません (${authPath})`,
-        'Codex CLI で codex login を実行してください。' +
-          '保存先が異なる場合は設定 claudeCodexStatus.codex.authPath でパスを指定できます。'
+        vscode.l10n.t('The Codex auth.json was not found ({0})', authPath),
+        vscode.l10n.t(
+          'Run codex login in the Codex CLI. If the file is stored elsewhere, set its path in claudeCodexStatus.codex.authPath.'
+        )
       );
     }
     throw new NotAuthenticatedError(
       'credentialsUnreadable',
-      `Codex の auth.json を読み取れませんでした (${code ?? (err instanceof Error ? err.message : String(err))})`,
-      'ファイルのアクセス権限を確認してください。'
+      vscode.l10n.t(
+        'Could not read the Codex auth.json ({0})',
+        code ?? (err instanceof Error ? err.message : String(err))
+      ),
+      vscode.l10n.t('Check the file permissions.')
     );
   }
 
@@ -244,8 +257,8 @@ async function readCodexAuth(authPath: string): Promise<{ accessToken: string; a
   } catch {
     throw new NotAuthenticatedError(
       'credentialsInvalid',
-      `Codex の auth.json の JSON を解析できませんでした (${authPath})`,
-      'ファイルが壊れている可能性があります。codex login をやり直すと再作成されます。'
+      vscode.l10n.t('Could not parse the Codex auth.json as JSON ({0})', authPath),
+      vscode.l10n.t('The file may be corrupted. Running codex login again recreates it.')
     );
   }
   const accessToken = typeof auth.tokens?.access_token === 'string'
@@ -261,8 +274,8 @@ async function readCodexAuth(authPath: string): Promise<{ accessToken: string; a
   if (!accessToken) {
     throw new NotAuthenticatedError(
       'tokenMissing',
-      'Codex の auth.json にアクセストークンがありません',
-      'codex login で再認証してください。'
+      vscode.l10n.t('The Codex auth.json has no access token'),
+      vscode.l10n.t('Run codex login to log in again.')
     );
   }
   return { accessToken, accountId };
@@ -287,47 +300,53 @@ async function requestWhamUsage(
     if (response.status === 401 || response.status === 403) {
       throw new NotAuthenticatedError(
         'tokenRejected',
-        `Codex のアクセストークンが拒否されました (HTTP ${response.status})`,
-        'トークンが失効している可能性があります。codex login で再認証してください。'
+        vscode.l10n.t('The Codex access token was rejected (HTTP {0})', response.status),
+        vscode.l10n.t('The token may have been revoked. Run codex login to log in again.')
       );
     }
     if (response.status === 429) {
       throw new RateLimitError(
-        'Codex のレート制限により取得できませんでした',
+        vscode.l10n.t('Could not fetch Codex usage because of rate limiting'),
         parseRetryAfter(response.headers.get('retry-after'))
       );
     }
     if (!response.ok) {
-      throw new Error(`Codex の使用状況取得に失敗しました (HTTP ${response.status})`);
+      throw new Error(vscode.l10n.t('Could not fetch Codex usage (HTTP {0})', response.status));
     }
     let text: string;
     try {
       text = await readLimitedText(response);
     } catch (err) {
       if (isAbort(err)) {
-        throw new NetworkError('Codex の使用状況取得がタイムアウトしました');
+        throw timeoutError();
       }
       if (err instanceof ResponseTooLargeError) {
         throw new Error(err.message);
       }
       // ヘッダは届いたが、本文の途中で切れた。一時的な接続の問題として扱う。
       const cause = err instanceof Error ? err.message : String(err);
-      throw new NetworkError(`Codex の応答の受信中に接続が切れました (${cause})`);
+      throw new NetworkError(
+        vscode.l10n.t('The connection was lost while receiving the Codex response ({0})', cause)
+      );
     }
     try {
       return JSON.parse(text);
     } catch {
       // 応答は届いているので接続の問題ではない。API 仕様変更の疑いとして扱う。
-      throw new Error('Codex のレスポンスのJSON解析に失敗しました');
+      throw new Error(vscode.l10n.t('Could not parse the Codex response as JSON'));
     }
   } finally {
     clearTimeout(timer);
   }
 }
 
+function timeoutError(): NetworkError {
+  return new NetworkError(vscode.l10n.t('Fetching Codex usage timed out'));
+}
+
 class ResponseTooLargeError extends Error {
   constructor() {
-    super('レスポンスサイズが上限を超えました');
+    super(vscode.l10n.t('The response exceeded the size limit'));
     this.name = 'ResponseTooLargeError';
   }
 }
@@ -377,11 +396,11 @@ async function connect(
     });
   } catch (err) {
     if (isAbort(err)) {
-      throw new NetworkError('Codex の使用状況取得がタイムアウトしました');
+      throw timeoutError();
     }
     // 原因(fetch failed 等)はツールチップで確認できるよう残す。トークンは含まれない。
     const cause = err instanceof Error ? err.message : String(err);
-    throw new NetworkError(`Codex に接続できませんでした (${cause})`);
+    throw new NetworkError(vscode.l10n.t('Could not connect to Codex ({0})', cause));
   }
 }
 

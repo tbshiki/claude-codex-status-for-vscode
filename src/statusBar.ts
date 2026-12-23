@@ -64,7 +64,7 @@ type ProviderStatus =
 
 /** 認証系エラーの見せ方。バー本文・ホバー見出し・アイコンを1か所で決める。 */
 interface AuthPresentation {
-  /** バー本文の文言(例: "要再ログイン")。 */
+  /** バー本文の文言(例: "Log in again")。 */
   label: string;
   /** バー本文とホバー見出しに付けるアイコン。未ログインは無印にする。 */
   icon: string;
@@ -113,13 +113,8 @@ const POLL_JITTER_RATIO = 0.1;
 /** ほかのウィンドウが取得中のとき、その結果を見に行くまでの時間。 */
 const CLAIM_RECHECK_MS = 2_000;
 
-/**
- * 設定保存失敗時の案内。拡張機能を VSIX で更新した直後は、新しい設定定義が
- * 未登録のまま「登録済みの構成ではない」と拒否されることがあり、
- * ウィンドウの再読み込みで解消する。
- */
-const SAVE_FAILURE_HINT =
-  '(拡張機能を更新した直後の場合、ウィンドウの再読み込みで解消することがあります。表示自体は切替済みです)';
+/** ホバーのリンクどうしの間隔。全角スペース(U+3000)は日本語フォントの無い環境で崩れるため使わない。 */
+const LINK_GAP = '\u2003';
 
 /**
  * 複数プロバイダの残量を1つのステータスバー項目に統合表示する。
@@ -215,7 +210,7 @@ export class StatusBarManager {
         side,
         base + (count - index) * step
       );
-      item.name = `${p.label} 残量`;
+      item.name = vscode.l10n.t('{0} usage limits', p.label);
       item.command = 'claudeCodexStatus.refresh';
       this.items.set(p.id, item);
     });
@@ -225,7 +220,7 @@ export class StatusBarManager {
       side,
       base + (count + 1) * step
     );
-    paused.name = 'Claude & Codex 監視停止中';
+    paused.name = vscode.l10n.t('Claude & Codex monitoring paused');
     paused.text = PAUSED_ICON;
     // 全停止の最小表示から復帰する主導線。ここで refresh を割り当てると、
     // 隠れたまま値だけ更新され、クリックしても何も起きないように見える。
@@ -448,7 +443,9 @@ export class StatusBarManager {
     this.displayMode = next;
     this.render();
     vscode.window.setStatusBarMessage(
-      `表示を「${next === 'remaining' ? '残量' : '使用率'}」に切り替えました`,
+      next === 'remaining'
+        ? vscode.l10n.t('Now showing the remaining percentage')
+        : vscode.l10n.t('Now showing the used percentage'),
       3000
     );
     try {
@@ -458,8 +455,11 @@ export class StatusBarManager {
     } catch (err) {
       // 保存できなくても今セッションの表示は切替済み。原因だけ通知する。
       void vscode.window.showWarningMessage(
-        `表示モードを設定(displayMode)へ保存できませんでした: ${errorMessage(err)}` +
-          SAVE_FAILURE_HINT
+        vscode.l10n.t(
+          'Could not save the display mode to the settings (displayMode): {0} {1}',
+          errorMessage(err),
+          saveFailureHint()
+        )
       );
     }
   }
@@ -479,7 +479,9 @@ export class StatusBarManager {
     this.alertColorsEnabled = next;
     this.render();
     vscode.window.setStatusBarMessage(
-      `ステータスバーの警告色を${next ? '有効' : '無効'}にしました`,
+      next
+        ? vscode.l10n.t('Status bar alert colors are now on')
+        : vscode.l10n.t('Status bar alert colors are now off'),
       3000
     );
     try {
@@ -488,8 +490,11 @@ export class StatusBarManager {
         .update('statusBarAlertColors', next, vscode.ConfigurationTarget.Global);
     } catch (err) {
       void vscode.window.showWarningMessage(
-        `警告色の設定(statusBarAlertColors)へ保存できませんでした: ${errorMessage(err)}` +
-          SAVE_FAILURE_HINT
+        vscode.l10n.t(
+          'Could not save the alert color setting (statusBarAlertColors): {0} {1}',
+          errorMessage(err),
+          saveFailureHint()
+        )
       );
     }
   }
@@ -630,7 +635,11 @@ export class StatusBarManager {
           (MANUAL_MIN_INTERVAL_MS - (now - lastAttempt)) / 1000
         );
         vscode.window.setStatusBarMessage(
-          `${provider.label}: 直前に更新済みです。約${waitSec}秒後に再試行できます`,
+          vscode.l10n.t(
+            '{0}: refreshed just now. You can try again in about {1} s',
+            provider.label,
+            waitSec
+          ),
           3000
         );
         return;
@@ -739,7 +748,7 @@ export class StatusBarManager {
 
     // orca では Orca と同じく、並びの先頭に「何の%か」の見出しを1つだけ付ける。
     // 項目を増やさず、表示中の左端の項目の本文へ前置きする。
-    let heading = style === 'orca' ? `${mode === 'remaining' ? '残り' : '使用済み'}  ` : '';
+    let heading = style === 'orca' ? `${orcaHeading(mode)}  ` : '';
 
     for (const p of this.providers) {
       const item = this.items.get(p.id);
@@ -803,21 +812,21 @@ export class StatusBarManager {
         return `${head}: ${auth.label}${auth.icon ? ` ${auth.icon}` : ''}`;
       }
       case 'notReady':
-        return `${head}: 準備中`;
+        return `${head}: ${vscode.l10n.t('Not ready')}`;
       case 'ok':
         return `${head} ${formatUsage(state.usage, style, mode, thresholds)}`;
       case 'rateLimited':
         return state.last
           ? `${head} ${formatUsage(state.last, style, mode, thresholds)} $(clock)`
-          : `${head}: 待機中 $(clock)`;
+          : `${head}: ${vscode.l10n.t('Waiting')} $(clock)`;
       case 'offline':
         return state.last
           ? `${head} ${formatUsage(state.last, style, mode, thresholds)} $(cloud-offline)`
-          : `${head}: 接続不可 $(cloud-offline)`;
+          : `${head}: ${vscode.l10n.t('Unreachable')} $(cloud-offline)`;
       case 'error':
         return state.last
           ? `${head} ${formatUsage(state.last, style, mode, thresholds)} $(alert)`
-          : `${head}: 取得失敗 $(alert)`;
+          : `${head}: ${vscode.l10n.t('Fetch failed')} $(alert)`;
     }
   }
 
@@ -849,9 +858,10 @@ export class StatusBarManager {
 
     if (allPaused) {
       // バーはアイコンだけになっているため、まず今の状態を明示する。
-      tooltip.appendMarkdown(
-        `${PAUSED_ICON} **全ての監視を停止中** — ステータスバーの表示を畳んでいます\n\n---\n\n`
+      const paused = vscode.l10n.t(
+        '**All monitoring is paused** — the status bar display is collapsed'
       );
+      tooltip.appendMarkdown(`${PAUSED_ICON} ${paused}\n\n---\n\n`);
     }
 
     enabled.forEach((provider, index) => {
@@ -861,14 +871,23 @@ export class StatusBarManager {
       this.appendProviderSection(tooltip, provider, mode, thresholds);
     });
 
-    const nextModeLabel = mode === 'remaining' ? '使用率' : '残量';
-    const colorsEnabled = this.currentAlertColorsEnabled();
+    const clickHint = allPaused
+      ? `$(play) ${vscode.l10n.t('Click to resume all monitoring')}`
+      : `$(refresh) ${vscode.l10n.t('Click to refresh now')}`;
+    const modeLink = commandLink(
+      mode === 'remaining' ? vscode.l10n.t('Show used %') : vscode.l10n.t('Show remaining %'),
+      'claudeCodexStatus.toggleDisplayMode',
+      vscode.l10n.t('Switch percentages between remaining and used')
+    );
+    const colorsLink = commandLink(
+      this.currentAlertColorsEnabled()
+        ? vscode.l10n.t('Turn off alert colors')
+        : vscode.l10n.t('Turn on alert colors'),
+      'claudeCodexStatus.toggleAlertColors',
+      vscode.l10n.t('Turn the yellow/red status bar text for low limits on or off')
+    );
     tooltip.appendMarkdown(
-      (allPaused
-        ? '\n\n$(play) クリックで全ての監視を再開　'
-        : '\n\n$(refresh) クリックで今すぐ更新　') +
-        `$(arrow-swap) [${nextModeLabel}表示に切替](command:claudeCodexStatus.toggleDisplayMode "パーセントの表示を残量⇔使用率で切り替え")　` +
-        `$(paintcan) [警告色を${colorsEnabled ? '無効化' : '有効化'}](command:claudeCodexStatus.toggleAlertColors "残量逼迫時のステータスバー文字色(黄/赤)の有効/無効")`
+      `\n\n${clickHint}${LINK_GAP}$(arrow-swap) ${modeLink}${LINK_GAP}$(paintcan) ${colorsLink}`
     );
     return tooltip;
   }
@@ -890,16 +909,22 @@ export class StatusBarManager {
 
     tooltip.appendMarkdown(`**${provider.icon} ${provider.label}**`);
     if (!monitoring) {
-      tooltip.appendMarkdown(' *(監視停止中)*');
+      tooltip.appendMarkdown(` *${vscode.l10n.t('(monitoring paused)')}*`);
     }
-    tooltip.appendMarkdown(
-      `　[更新](command:${refreshCommand} "今すぐ再取得")` +
-        `　[監視を${monitoring ? '停止' : '再開'}](command:${toggleCommand})`
+    const refreshLink = commandLink(
+      vscode.l10n.t('Refresh'),
+      refreshCommand,
+      vscode.l10n.t('Fetch again now')
     );
+    const toggleLink = commandLink(
+      monitoring ? vscode.l10n.t('Pause monitoring') : vscode.l10n.t('Resume monitoring'),
+      toggleCommand
+    );
+    tooltip.appendMarkdown(`${LINK_GAP}${refreshLink}${LINK_GAP}${toggleLink}`);
 
     switch (state.kind) {
       case 'loading':
-        tooltip.appendMarkdown('\n\n$(sync~spin) 取得中…');
+        tooltip.appendMarkdown(`\n\n$(sync~spin) ${vscode.l10n.t('Fetching…')}`);
         break;
       case 'unauthenticated': {
         const auth = authPresentation(state.reason);
@@ -913,35 +938,44 @@ export class StatusBarManager {
         break;
       }
       case 'notReady':
-        tooltip.appendMarkdown('\n\n$(tools) 準備中: ');
+        tooltip.appendMarkdown(`\n\n$(tools) ${vscode.l10n.t('Not ready')}: `);
         tooltip.appendText(state.message);
         break;
       case 'ok':
         tooltip.appendMarkdown(`\n\n${limitsTable(state.usage, mode, thresholds)}`);
-        tooltip.appendMarkdown(`\n$(history) 最終取得 ${formatTime(state.fetchedAt)}`);
+        tooltip.appendMarkdown(
+          `\n$(history) ${vscode.l10n.t('Last fetched {0}', formatTime(state.fetchedAt))}`
+        );
         break;
       case 'rateLimited': {
         // 残り秒数は描画した時点の値で古くなるため、再取得する時刻で示す。
-        const when = monitoring
-          ? `${formatTime(state.retryAt)} ごろに自動再取得`
-          : `${formatTime(state.retryAt)} ごろまで待機`;
-        tooltip.appendMarkdown(
-          `\n\n$(clock) レート制限(429)中 — ${when}` + '(「更新」で今すぐ再試行)'
-        );
+        // 利用者自身の枠を使い切ったと読まれないよう、制限しているのは使用状況 API だと書く。
+        const at = formatTime(state.retryAt);
+        const notice = monitoring
+          ? vscode.l10n.t(
+              'The usage API is rate limiting requests (429) — retrying automatically around {0} (use "Refresh" to retry now)',
+              at
+            )
+          : vscode.l10n.t(
+              'The usage API is rate limiting requests (429) — waiting until around {0} (use "Refresh" to retry now)',
+              at
+            );
+        tooltip.appendMarkdown(`\n\n$(clock) ${notice}`);
         appendLastKnown(tooltip, state.last, state.lastFetchedAt, mode, thresholds);
         break;
       }
       case 'offline':
-        tooltip.appendMarkdown('\n\n$(cloud-offline) 接続不可: ');
+        tooltip.appendMarkdown(`\n\n$(cloud-offline) ${vscode.l10n.t('Unreachable')}: `);
         tooltip.appendText(state.message);
         tooltip.appendMarkdown(
-          '\n\n$(lightbulb) ネットワーク接続やプロキシ設定を確認してください。' +
-            '復帰すれば次回の取得で自動的に戻ります。'
+          `\n\n$(lightbulb) ${vscode.l10n.t(
+            'Check your network connection and proxy settings. The display recovers on the next fetch once the connection is back.'
+          )}`
         );
         appendLastKnown(tooltip, state.last, state.lastFetchedAt, mode, thresholds);
         break;
       case 'error':
-        tooltip.appendMarkdown('\n\n$(alert) 取得エラー: ');
+        tooltip.appendMarkdown(`\n\n$(alert) ${vscode.l10n.t('Fetch error')}: `);
         tooltip.appendText(state.message);
         appendLastKnown(tooltip, state.last, state.lastFetchedAt, mode, thresholds);
         break;
@@ -954,6 +988,29 @@ export class StatusBarManager {
 }
 
 /**
+ * 設定保存失敗時の案内。拡張機能を VSIX で更新した直後は、新しい設定定義が
+ * 未登録のまま「登録済みの構成ではない」と拒否されることがあり、
+ * ウィンドウの再読み込みで解消する。
+ */
+function saveFailureHint(): string {
+  return vscode.l10n.t(
+    '(If you have just updated the extension, reloading the window may fix this. The display itself has already been switched.)'
+  );
+}
+
+/** orca の先頭に付ける「何の%か」の見出し。表の見出しと訳し分けるため comment を付ける。 */
+function orcaHeading(mode: DisplayMode): string {
+  return mode === 'remaining'
+    ? vscode.l10n.t({ message: 'Remaining', comment: ['Status bar heading'] })
+    : vscode.l10n.t({ message: 'Used', comment: ['Status bar heading'] });
+}
+
+/** ホバー内のコマンドリンク。title はリンクにホバーしたときの説明。 */
+function commandLink(text: string, command: string, title?: string): string {
+  return `[${text}](command:${command}${title ? ` "${title}"` : ''})`;
+}
+
+/**
  * 認証系エラーの文言とアイコン。
  * 「未ログイン」(まだ始めていない)と「要再ログイン」(切れた)は対処が違うため分ける。
  * 「トークン更新待ち」は期限切れだが、Claude Code 起動で自動更新され自然に復帰する。
@@ -962,15 +1019,15 @@ export class StatusBarManager {
 function authPresentation(reason: AuthFailureReason): AuthPresentation {
   switch (reason) {
     case 'tokenExpired':
-      return { label: 'トークン更新待ち', icon: '$(key)' };
+      return { label: vscode.l10n.t('Awaiting token refresh'), icon: '$(key)' };
     case 'tokenRejected':
-      return { label: '要再ログイン', icon: '$(key)' };
+      return { label: vscode.l10n.t('Log in again'), icon: '$(key)' };
     case 'credentialsInvalid':
     case 'credentialsUnreadable':
-      return { label: '認証情報エラー', icon: '$(alert)' };
+      return { label: vscode.l10n.t('Credentials error'), icon: '$(alert)' };
     case 'credentialsMissing':
     case 'tokenMissing':
-      return { label: '未ログイン', icon: '' };
+      return { label: vscode.l10n.t('Not logged in'), icon: '' };
   }
 }
 
@@ -987,7 +1044,9 @@ function appendLastKnown(
   }
   tooltip.appendMarkdown(`\n\n${limitsTable(last, mode, thresholds)}`);
   if (lastFetchedAt) {
-    tooltip.appendMarkdown(`\n$(history) 最終正常取得 ${formatTime(lastFetchedAt)}`);
+    tooltip.appendMarkdown(
+      `\n$(history) ${vscode.l10n.t('Last successful fetch {0}', formatTime(lastFetchedAt))}`
+    );
   }
 }
 
@@ -1110,14 +1169,18 @@ function limitsTable(
   thresholds: AlertThresholds
 ): string {
   if (usage.limits.length === 0) {
-    return '(枠情報なし)';
+    return vscode.l10n.t('(no limit information)');
   }
-  const header = mode === 'remaining' ? '残量' : '使用';
+  const header = mode === 'remaining' ? vscode.l10n.t('Remaining') : vscode.l10n.t('Used');
   const rows = usage.limits.map(
     (l) =>
       `| ${escapeMarkdown(l.label)} | ${usageCell(l, mode, thresholds)} | ${resetCell(l)} |`
   );
-  return [`| 枠 | ${header} | リセット |`, '| :-- | :-- | :-- |', ...rows].join('\n');
+  return [
+    `| ${vscode.l10n.t('Limit')} | ${header} | ${vscode.l10n.t('Resets')} |`,
+    '| :-- | :-- | :-- |',
+    ...rows,
+  ].join('\n');
 }
 
 /**
@@ -1135,7 +1198,7 @@ function escapeMarkdown(text: string): string {
     .replace(/\$(?=\\\()/g, '\\\\$');
 }
 
-/** 「▰▰▰▰▱▱▱▱▱▱ 残量 62%」形式のメーター付きセル。未開始の枠は「-」。 */
+/** 「▰▰▰▰▰▰▱▱▱▱ 62% left」形式のメーター付きセル。未開始の枠は「-」。 */
 function usageCell(
   l: UsageLimit,
   mode: DisplayMode,
@@ -1147,9 +1210,10 @@ function usageCell(
   }
   // メーターは表示モードによらず「残量を塗り、使用分を中抜き」で統一する。
   const remaining = 100 - l.utilization;
-  const kind = mode === 'remaining' ? '残量' : '使用';
+  const text =
+    mode === 'remaining' ? vscode.l10n.t('{0} left', pct) : vscode.l10n.t('{0} used', pct);
   const level = limitLevel(l, thresholds);
-  return colorize(`${meter(remaining)} ${kind} ${pct}${alertIcon(level)}`, level);
+  return colorize(`${meter(remaining)} ${text}${alertIcon(level)}`, level);
 }
 
 /**
@@ -1252,7 +1316,8 @@ function formatPercent(l: UsageLimit, mode: DisplayMode): string {
 
 /**
  * リセット時刻を利用者のローカル時間軸で表す。
- * 当日なら「19時02分」、別日なら「M/D 19時02分」。
+ * 当日なら「19:02」、別日なら「Jan 2, 19:02」。英語では、月と日の順が国によって違う
+ * 「1/2」の形を避けて月の名前で書く(日本語は「1/2 19時02分」)。
  */
 function formatResetClock(resetsAt: string): string {
   const d = new Date(resetsAt);
@@ -1264,8 +1329,20 @@ function formatResetClock(resetsAt: string): string {
     d.getFullYear() === now.getFullYear() &&
     d.getMonth() === now.getMonth() &&
     d.getDate() === now.getDate();
-  const time = `${d.getHours()}時${d.getMinutes().toString().padStart(2, '0')}分`;
-  return sameDay ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+  const time = vscode.l10n.t(
+    '{0}:{1}',
+    d.getHours(),
+    d.getMinutes().toString().padStart(2, '0')
+  );
+  if (sameDay) {
+    return time;
+  }
+  return vscode.l10n.t('{monthName} {day}, {time}', {
+    month: d.getMonth() + 1,
+    monthName: d.toLocaleDateString('en-US', { month: 'short' }),
+    day: d.getDate(),
+    time,
+  });
 }
 
 function formatResetIn(resetsAt: string | null): string {
@@ -1278,7 +1355,7 @@ function formatResetIn(resetsAt: string | null): string {
   }
   const diffMs = target - Date.now();
   if (diffMs <= 0) {
-    return 'まもなく';
+    return vscode.l10n.t('soon');
   }
   const totalMin = Math.floor(diffMs / 60000);
   const hours = Math.floor(totalMin / 60);
@@ -1286,9 +1363,9 @@ function formatResetIn(resetsAt: string | null): string {
   if (hours >= 24) {
     const days = Math.floor(hours / 24);
     const remHours = hours % 24;
-    return `${days}日${remHours}時間後`;
+    return vscode.l10n.t('in {0}d {1}h', days, remHours);
   }
-  return `${hours}時間${mins}分後`;
+  return vscode.l10n.t('in {0}h {1}m', hours, mins);
 }
 
 function formatTime(epochMs: number): string {
