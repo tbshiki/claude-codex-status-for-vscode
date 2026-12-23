@@ -18,8 +18,7 @@
 
 海外の利用者にも使ってもらうため、公開の場で目に入るものは英語を主にする。
 
-- 英語で書くもの: `README.md`、`SECURITY.md`、コミットメッセージ、Pull Request、リポジトリの説明文、拡張機能の既定の文言。
-- 英語と日本語を併記するもの: リリースノート（英語を先、日本語を後）。
+- 英語で書くもの: `README.md`、`SECURITY.md`、コミットメッセージ、Pull Request、リリースノート、リポジトリの説明文、拡張機能の既定の文言。
 - 日本語のままにするもの: `AGENTS.md`、`skills/`、`docs/`、コードのコメント、テストの名前。
 - `README.md` と `README.ja.md`、`SECURITY.md` と `SECURITY.ja.md` は同じ内容に保つ。片方を直したら、もう片方も同じコミットで直す。
 - 利用者に見せる文言は英語で `vscode.l10n.t` に渡し、日本語の訳を `l10n/bundle.l10n.ja.json` に足す。`package.json` の文言は `package.nls.json` と `package.nls.ja.json` に置く。
@@ -55,7 +54,7 @@
   1. `package.json` の版を上げた変更を `main` へ取り込む。
   2. ユーザーの確認を得てから、`main` のマージコミットに軽量タグ `vX.Y.Z` を付けて push する。
   3. workflow が `.vsix` をビルドし、ビルドの証明（build provenance）を付けて下書きのリリースに添付する。タグのコミットが `main` の履歴にない場合、タグと `package.json` の版が違う場合、テスト（`npm test`）が通らない場合は失敗する。
-  4. リリースノート（英語を先、日本語を後に併記。前の版からの変更点とインストール方法）を書き、`gh release edit vX.Y.Z --notes-file <file> --draft=false` で公開する。
+  4. リリースノート（英語。前の版からの変更点とインストール方法）を書き、`gh release edit vX.Y.Z --notes-file <file> --draft=false` で公開する。
   5. `gh attestation verify` で添付の `.vsix` の証明を確かめる。
 - immutable releases を有効にしているため、公開後は添付ファイルとタグを変えられない。誤りは次の版で直す。
 - 拡張機能は、公開から 72 時間たつまで新しい版を利用者に案内しない（乗っ取りへの備え）。急ぎの修正でも、この待ち時間は変えない。
