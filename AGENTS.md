@@ -18,7 +18,7 @@
 
 海外の利用者にも使ってもらうため、公開の場で目に入るものは英語を主にする。
 
-- 英語で書くもの: `README.md`、`SECURITY.md`、コミットメッセージ、Pull Request、リリースノート、リポジトリの説明文、拡張機能の既定の文言。
+- 英語で書くもの: `README.md`、`SECURITY.md`、`CONTRIBUTING.md`（日本語版は作らない）、コミットメッセージ、Pull Request、リリースノート、リポジトリの説明文、拡張機能の既定の文言。
 - 日本語のままにするもの: `AGENTS.md`、`skills/`、`docs/`、コードのコメント、テストの名前。
 - `README.md` と `README.ja.md`、`SECURITY.md` と `SECURITY.ja.md` は同じ内容に保つ。片方を直したら、もう片方も同じコミットで直す。
 - 利用者に見せる文言は英語で `vscode.l10n.t` に渡し、日本語の訳を `l10n/bundle.l10n.ja.json` に足す。`package.json` の文言は `package.nls.json` と `package.nls.ja.json` に置く。

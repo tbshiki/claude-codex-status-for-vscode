@@ -22,6 +22,7 @@ CLAUDE.local.md
 .gitattributes
 .editorconfig
 docs/**
+CONTRIBUTING.md
 *.code-workspace
 
 # Local build output (VSIX itself must not contain past packages)
