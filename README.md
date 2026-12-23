@@ -30,7 +30,7 @@ The extension is not published on the Marketplace.
 
 - **Tested only on VSCode for Windows.** It may not work on macOS or Linux.
 - You must be **logged in with OAuth** in Claude Code (`claude login`) or Codex CLI (`codex login`). Claude limits cannot be shown with an API key such as `ANTHROPIC_API_KEY`.
-- Credentials are read from `~/.claude/.credentials.json` and `~/.codex/auth.json`. If yours are elsewhere, set `claude.credentialsPath` / `codex.authPath`. On macOS, Claude Code keeps them in the Keychain, so Claude will most likely be shown as "Not logged in".
+- Credentials are read from `~/.claude/.credentials.json` and `~/.codex/auth.json`. If yours are elsewhere, set `claudeCodexStatus.claude.credentialsPath` / `claudeCodexStatus.codex.authPath`. On macOS, Claude Code keeps them in the Keychain, so Claude will most likely be shown as "Not logged in".
 - Values are fetched every 5 minutes by default, so they can lag behind your actual usage. Click the status bar item to refresh, especially after you log in with a different account.
 - Values are not shared between local and remote windows (such as SSH or WSL), or between VSCode profiles.
 

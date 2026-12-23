@@ -28,7 +28,7 @@ Pull requests need the `build` job on GitHub Actions to pass. It compiles, tests
 
 - User-facing text is written in English in the code (`vscode.l10n.t`), with Japanese translations in `l10n/bundle.l10n.ja.json`.
 - The text for `package.json` is in `package.nls.json` (English) and `package.nls.ja.json` (Japanese).
-- `npm test` fails if a translation is missing. If you cannot write Japanese, say so in the pull request.
+- `npm test` fails if a translation is missing. If you cannot write Japanese, say so in the pull request and a maintainer will add the translation.
 - `README.md` and `README.ja.md`, and `SECURITY.md` and `SECURITY.ja.md`, have the same content. Update both together.
 - Code comments and the documents under `docs/` are in Japanese.
 

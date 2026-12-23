@@ -30,7 +30,7 @@ Marketplace には公開していません。
 
 - **Windows の VSCode でのみ動作を確認しています。** macOS と Linux では動作しない可能性があります。
 - Claude Code（`claude login`）または Codex CLI（`codex login`）に **OAuth でログイン済み**であることが必要です。`ANTHROPIC_API_KEY` などの API キーでは、Claude の残量を表示できません。
-- 認証情報は `~/.claude/.credentials.json` と `~/.codex/auth.json` から読み取ります。別の場所にある場合は、設定 `claude.credentialsPath` / `codex.authPath` で指定してください。macOS の Claude Code は Keychain に保存するため、Claude は「未ログイン」と表示される可能性が高いです。
+- 認証情報は `~/.claude/.credentials.json` と `~/.codex/auth.json` から読み取ります。別の場所にある場合は、設定 `claudeCodexStatus.claude.credentialsPath` / `claudeCodexStatus.codex.authPath` で指定してください。macOS の Claude Code は Keychain に保存するため、Claude は「未ログイン」と表示される可能性が高いです。
 - 既定では 5 分ごとに取得するため、実際の使用量と差が出ることがあります。ステータスバーの項目をクリックすると更新できます。別のアカウントにログインし直したときは、特に更新してください。
 - 手元とリモート（SSH、WSL など）のウィンドウの間や、VSCode のプロファイルが違うウィンドウの間では、値を共有しません。
 
