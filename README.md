@@ -1,111 +1,130 @@
 # Claude & Codex Status for VSCode
 
-Claude Code と OpenAI Codex CLI のレートリミット残量（5時間枠・週枠）を VSCode のステータスバーに常時表示する拡張機能です。確認のためにブラウザや別コマンドへ離脱することなく、作業フローを保ったまま残量を把握できます。
+English | [日本語](README.ja.md)
 
-- 技術スタック: TypeScript + VSCode Extension API（ビルド `tsc`、パッケージング `@vscode/vsce`）
-- 詳細な仕様: [`docs/requirements.md`](docs/requirements.md)
+A VSCode extension that always shows your remaining Claude Code and OpenAI Codex CLI rate limits (5-hour and weekly) in the status bar. You can keep an eye on them without leaving your editor for a browser or another command.
 
-> 取得に使うエンドポイントやログ形式は非公式・非保証です。仕様変更で動作しなくなる前提のフェイルソフト設計を採用します。
+- Built with TypeScript and the VSCode Extension API (compiled with `tsc`, packaged with `@vscode/vsce`)
+- Detailed specification: [`docs/requirements.md`](docs/requirements.md) (Japanese)
 
-## 動作環境と制限
+> The endpoints and response formats used to fetch the limits are unofficial and not guaranteed. The extension is designed to fail softly, on the assumption that they may change and stop working at any time.
 
-- **開発・動作確認は Windows の VSCode でのみ行っています。** macOS / Linux では未検証のため、動作しない可能性があります。
-- ローカルの Claude Code / Codex CLI に **OAuth ログイン済み**（`claude login` / `codex login`）であることが前提です。Claude は `~/.claude/.credentials.json`、Codex は `~/.codex/auth.json` から認証情報を読み取ります。
-- Claude 側は OAuth 専用のエンドポイントを使うため、`ANTHROPIC_API_KEY` などの APIキー運用では残量を取得できません。
-- macOS の Claude Code は認証情報を Keychain に保存するため `.credentials.json` が存在せず、Claude 側が「未ログイン」と表示される可能性が高いです。ファイルが別の場所にある場合は、設定 `claudeCodexStatus.claude.credentialsPath` / `claudeCodexStatus.codex.authPath` でパスを明示指定できます。
-- 表示される残量は一定間隔（既定300秒、設定 `claudeCodexStatus.pollIntervalSeconds` で変更可）で取得した時点の値のため、実際の使用量と時間差がある場合があります。ステータスバーのクリックや「今すぐ更新」コマンドで手動更新できます。
-- 複数のウィンドウを開いている場合は、取得した値とレート制限（429）の待機をウィンドウ間で共有し、定期取得を取得間隔あたりおおむね 1 回に抑えます。ほかのウィンドウが取得した値は 1 分以内に反映されます。手元とリモート（SSH、WSL など）のように接続先が違うウィンドウや、VSCode のプロファイルが違うウィンドウとは共有しません（ホスト名と認証情報のパスが同じ別の接続先は区別できず、互いの値が出ることがあります）。別のアカウントにログインし直した直後は前のアカウントの値が残ることがあるので、手動で更新してください。
-- Marketplace には公開していません。[GitHub Releases](https://github.com/tbshiki/claude-codex-status-for-vscode/releases/latest) に添付した `.vsix` を、VSCode の「VSIX からのインストール…」で導入してください（自分でビルドする場合は `npm run package` で `dist/` に生成されます）。
+## Installation
 
-## アップデートの通知
+The extension is not published on the Marketplace.
 
-v0.2.15 から、GitHub Releases に新しいバージョンが公開されると、何も操作しなくても通知が出ます（それより前の版を使っている場合は、一度だけ手動で入れ直してください）。Marketplace の拡張機能ではないため、拡張機能ビューの「更新」ボタンには出ません。
+1. Download the latest `.vsix` from [GitHub Releases](https://github.com/tbshiki/claude-codex-status-for-vscode/releases/latest).
+2. In the Extensions view of VSCode, open the "…" menu, select "Install from VSIX...", and choose the downloaded file.
 
-- 起動後と 24 時間ごとに最新のリリースを確認します。複数のウィンドウを開いていても、確認は原則 24 時間に 1 回です（同時に起動したウィンドウでは重なることがあります）。
-- 安全のため、新しい版は**公開から 72 時間たってから**通知します（v0.2.16 から）。万一このリポジトリが乗っ取られて悪意ある版が公開されても、取り下げる前に広がらないようにするためです。
-- 通知の「インストール」を押すと、`.vsix` をダウンロードし、GitHub が示す SHA-256 と一致した場合だけ導入します。導入後に「再読み込み」で有効になります。
-- 「このバージョンをスキップ」を選んだ版は、次の版が出るまで通知しません。
-- 手動で確認したいときは、拡張機能ビューでこの拡張機能を右クリック（または歯車）して「アップデートを確認」を選びます。コマンドパレット（`Ctrl+Shift+P`）の「Claude & Codex: アップデートを確認」でも同じです。
-- 自動の確認が不要なら、設定 `claudeCodexStatus.updateCheck.enabled` を `false` にしてください。通信先と送る情報は [`SECURITY.md`](SECURITY.md) にあります。
-- v0.2.16 以降の `.vsix` は GitHub Actions でビルドし、ビルドの証明（build provenance）を付けています。手動でダウンロードした場合は、`gh attestation verify claude-codex-status-<版>.vsix --repo tbshiki/claude-codex-status-for-vscode` で、このリポジトリの公開中のソースから作られたものかを確かめられます。
+To build it yourself, run `npm run package`; the package is written to `dist/`.
 
-## 開発
+## Display language
 
-Node.js 22 以上が必要です（パッケージングに使う `@vscode/vsce` 4 の要件。CI は Node.js 24 でビルドしています）。
+The extension is shown in Japanese when the display language of VSCode is Japanese, and in English otherwise. There is no setting to choose a language for this extension alone.
 
-```powershell
-npm install       # 依存関係の取得(初回のみ)
-npm run compile   # tsc で out/ へビルド
-npm run watch     # 変更を監視してビルド
-npm run package   # vsce で dist/ へ .vsix を生成(直近3件のみ保持)
+## Requirements and limitations
+
+- **It is developed and tested only on VSCode for Windows.** macOS and Linux are untested, so it may not work there.
+- You must be **logged in with OAuth** in your local Claude Code / Codex CLI (`claude login` / `codex login`). Credentials are read from `~/.claude/.credentials.json` for Claude and `~/.codex/auth.json` for Codex.
+- The Claude endpoint only accepts OAuth logins, so limits cannot be shown when you use an API key such as `ANTHROPIC_API_KEY`.
+- On macOS, Claude Code stores credentials in the Keychain, so `.credentials.json` does not exist and Claude will most likely be shown as "Not logged in". If the files are stored elsewhere, set their paths in `claudeCodexStatus.claude.credentialsPath` / `claudeCodexStatus.codex.authPath`.
+- The values are fetched at a fixed interval (300 seconds by default, set with `claudeCodexStatus.pollIntervalSeconds`), so they can lag behind your actual usage. To refresh manually, click the status bar item or run the "Refresh Now" command.
+- When several windows are open, they share the fetched values and any rate limit (429) wait, so scheduled fetches happen roughly once per interval in total. Values fetched by another window appear within a minute. Nothing is shared between windows connected to different places (local and remote, such as SSH or WSL) or using different VSCode profiles. (Different remotes with the same host name and credentials path cannot be told apart and may show each other's values.) Right after you log in with a different account, values from the previous account may remain, so refresh manually.
+
+## Update notifications
+
+Since v0.2.15, the extension notifies you when a new version is published on GitHub Releases, with no action needed. (If you use an older version, reinstall it manually once.) Because it is not a Marketplace extension, the "Update" button in the Extensions view does not appear.
+
+- It checks the latest release after startup and every 24 hours. Even with several windows open, there is normally one check per 24 hours (checks can overlap when windows start at the same time).
+- For safety, a new version is announced only **72 hours after it is published** (since v0.2.16). If this repository were ever compromised and a malicious version published, this gives time to withdraw it before it spreads.
+- When you select "Install" in the notification, the `.vsix` is downloaded and installed only if it matches the SHA-256 reported by GitHub. Select "Reload" afterwards to activate it.
+- If you select "Skip This Version", you are not notified again until the next version.
+- To check manually, right-click this extension (or use its gear icon) in the Extensions view and select "Check for Updates". "Claude & Codex: Check for Updates" in the Command Palette (`Ctrl+Shift+P`) does the same.
+- To turn off automatic checks, set `claudeCodexStatus.updateCheck.enabled` to `false`. See [`SECURITY.md`](SECURITY.md) for where requests are sent and what they contain.
+- Since v0.2.16, the `.vsix` is built on GitHub Actions with build provenance. If you download it manually, you can verify that it was built from the public source in this repository with `gh attestation verify claude-codex-status-<version>.vsix --repo tbshiki/claude-codex-status-for-vscode`.
+
+## Development
+
+Node.js 22 or later is required (by `@vscode/vsce` 4, which is used for packaging; CI builds with Node.js 24).
+
+```sh
+npm install       # install dependencies (first time only)
+npm run compile   # build to out/ with tsc
+npm run watch     # rebuild on changes
+npm run package   # create the .vsix in dist/ with vsce (keeps only the latest 3)
 ```
 
-VS Code で `F5`（拡張機能のデバッグ実行）を押すと、コンパイルしてから拡張機能ホストが起動し、ステータスバーに残量が表示されます（設定は `.vscode/launch.json`）。ターミナルから `code --extensionDevelopmentPath="$PWD"` でも起動できます。
+Press `F5` in VS Code to compile and start an extension host with the extension loaded (configured in `.vscode/launch.json`). You can also start it from a terminal with `code --extensionDevelopmentPath="$PWD"`.
 
-テストは `npm test` で実行します（コンパイルしてから `test/` を `node:test` で実行）。VSCode API は代役に差し替えるので、拡張機能ホストは起動せず、実際の API にも送りません。
+Run the tests with `npm test` (it compiles, then runs `test/` with `node:test`). The VSCode API is replaced with a stub, so no extension host is started and nothing is sent to the real APIs.
 
-`package.json` の `overrides` で、`@vscode/vsce` が使う `minimatch` を、脆弱性（GHSA-g3hv-75wg-m249 など）の修正版がある 11 系に上げています。vsce は 10 系を指定していますが、11 系でも `.vsix` の中身が変わらないことを確かめています。版は `devDependencies` の `minimatch` に書き、`overrides` からは `$minimatch` で参照します（`overrides` に直接書くと、Dependabot が更新できず失敗するため）。vsce 自身が修正版の 11 系以上を使うようになったら、`overrides` と `devDependencies` の `minimatch` を両方外してください。
+User-facing text is written in English in the code (`vscode.l10n.t`), with Japanese translations in `l10n/bundle.l10n.ja.json`. The text for `package.json` is in `package.nls.json` (English) and `package.nls.ja.json` (Japanese). `npm test` fails if a translation is missing. Code comments and the documents under `docs/` are in Japanese.
 
-### 構成
+The `overrides` in `package.json` raise the `minimatch` used by `@vscode/vsce` to version 11, which has fixes for known vulnerabilities (such as GHSA-g3hv-75wg-m249). vsce asks for version 10, but we confirmed that the contents of the `.vsix` are the same with 11. The version is set in `minimatch` under `devDependencies` and referenced from `overrides` as `$minimatch` (Dependabot fails to update a version written directly in `overrides`). Once vsce itself uses a fixed version 11 or later, remove `minimatch` from both `overrides` and `devDependencies`.
+
+### Structure
 
 ```text
 src/
-  extension.ts          # activate/deactivate、コマンド・設定変更の配線
-  statusBar.ts          # ステータスバーへの統合表示とポーリング
-  sharedUsage.ts        # 取得結果と 429 の待機のウィンドウ間の共有(globalState)
+  extension.ts          # activate/deactivate, wiring of commands and setting changes
+  statusBar.ts          # status bar display and polling
+  sharedUsage.ts        # shares results and 429 waits between windows (globalState)
   providers/
-    types.ts            # プロバイダ共通の型と例外
-    claude.ts           # Claude の残量取得(実装済み)
-    codex.ts            # Codex のローカル認証情報から残量を取得
+    types.ts            # types and errors shared by the providers
+    claude.ts           # fetches Claude usage
+    codex.ts            # fetches Codex usage with the local credentials
   update/
-    checker.ts          # アップデートの確認の間隔、通知、導入(VSCode API)
-    github.ts           # GitHub Releases の最新版の取得と .vsix の検証
-test/                   # node:test のテスト(VSCode API は helpers/vscode-stub.js で差し替え)
-docs/requirements.md    # 要件定義書
+    checker.ts          # update check interval, notifications and installation (VSCode API)
+    github.ts           # fetches the latest GitHub release and verifies the .vsix
+l10n/                   # Japanese translations of runtime text
+package.nls*.json       # text for package.json (English and Japanese)
+test/                   # node:test tests (the VSCode API is stubbed in helpers/vscode-stub.js)
+docs/requirements.md    # specification (Japanese)
 ```
 
-Claude と Codex の両方を表示できます（マイルストーン M2）。Codex は `~/.codex/auth.json` の認証情報を使い、使用状況 API から直接取得します。パーセントは Claude / Codex 共通の基準で表示され、既定は残量（あと何%使えるか）です。設定 `claudeCodexStatus.displayMode` またはホバー詳細内の切替リンクで、残量表示と使用率表示をいつでも切り替えられます。枠の残量が既定で30%を下回ると該当プロバイダのステータスバー表示が黄色の文字色+該当枠に ⚠、10%を下回ると赤の文字色+エラーアイコンになり、ホバー内の該当行も同じ色で表示されます(しきい値は `claudeCodexStatus.warningRemainingPercent` / `criticalRemainingPercent` で変更可、色はテーマのチャート色に準拠)。ステータスバーの項目は Claude / Codex で独立しているため、逼迫していない側の色は変わりません。色が不要な場合はホバー内のリンクまたは設定 `claudeCodexStatus.statusBarAlertColors` で無効化できます。Codex の5時間枠がない場合は `全体` と表示します。Codex の2つ目の枠が7日でない場合は、実際の長さ（例: `30d`）で表示します。ホバー詳細はどちらの項目でも両プロバイダ分を表示し、ホバーした項目のプロバイダが先頭になります。
+Both Claude and Codex can be shown (milestone M2). Codex usage is fetched directly from the usage API with the credentials in `~/.codex/auth.json`. Percentages use the same basis for Claude and Codex, and by default show what is remaining (how much you can still use). You can switch between remaining and used at any time with the `claudeCodexStatus.displayMode` setting or the link in the hover. When a limit falls below 30% remaining (by default), the status bar text of that provider turns yellow and ⚠ is added to the limit; below 10%, the text turns red with an error icon. The matching row in the hover uses the same color. (Change the thresholds with `claudeCodexStatus.warningRemainingPercent` / `criticalRemainingPercent`; the colors follow the chart colors of your theme.) Claude and Codex are separate status bar items, so the one that is not running low keeps its color. To turn the colors off, use the link in the hover or the `claudeCodexStatus.statusBarAlertColors` setting. If Codex has no 5-hour limit, its first limit is shown as `Overall`. If the second Codex limit is not 7 days long, its actual length is shown (e.g. `30d`). Hovering over either item shows the details of both providers, with the one you are hovering over first.
 
-### 表示位置と表示スタイル
+### Position and style
 
-- 設定 `claudeCodexStatus.statusBarAlignment` を `left` にすると、ステータスバーの左側に表示します（既定は `right`）。変更はすぐに反映され、取得済みの値はそのまま引き継がれます。左側では、既定で Git のブランチ表示より左（リモートの表示 `><` のすぐ右）に置きます。リモートの表示は VS Code が常に先頭へ置くため、それより左には置けません。並び順を変えたい場合は `claudeCodexStatus.statusBarPriority` に数値を指定します（大きいほど左。左側でブランチ表示より右に置くなら `100` など）。
-- 設定 `claudeCodexStatus.style` を `orca` にすると、Orca のステータスバーに合わせた書式になります（例: `使用済み ▰▰▱▱▱ 33% 2h 17m · 94% 27m · 37% Fable`）。枠の名前は出さず、パーセントの後ろにリセットまでの時間（モデル別の枠はモデル名）を添えます。先頭のバーは先頭の枠（通常は5時間枠）を表します。先頭の見出しは `displayMode` に応じて `残り` / `使用済み` になります。Orca と数値をそろえるには `displayMode` を `used` にしてください。
+- Set `claudeCodexStatus.statusBarAlignment` to `left` to show the items on the left side of the status bar (the default is `right`). Changes apply immediately and keep the values already fetched. On the left, the items are placed to the left of the Git branch by default, just right of the remote indicator (`><`). VSCode always puts the remote indicator first, so nothing can be placed to the left of it. To change the order, set a number in `claudeCodexStatus.statusBarPriority` (higher is further left; for example, use `100` to place the items to the right of the branch on the left side).
+- Set `claudeCodexStatus.style` to `orca` to match the format of Orca's status bar (e.g. `Used ▰▰▱▱▱ 33% 2h 17m · 94% 27m · 37% Fable`). Limit names are omitted, and each percentage is followed by the time until it resets (or the model name for per-model limits). The bar at the start represents the first limit (normally the 5-hour one). The heading is `Remaining` or `Used` depending on `displayMode`; set `displayMode` to `used` to get the same numbers as Orca.
 
-### 監視の停止と再開
+### Pausing and resuming
 
-ホバー詳細内のリンクから Claude / Codex を個別に停止・再開できます。**停止したプロバイダはステータスバーから消えます。**
+You can pause and resume Claude and Codex separately from the links in the hover. **A paused provider disappears from the status bar.**
 
-- 片方だけ停止した場合は、もう片方のホバー詳細に停止中のプロバイダも載っているので、そこから再開できます。
-- 両方を停止した場合は、一時停止アイコン（⏸）だけの最小表示に畳まれます。クリックすると両方の監視を再開します。ホバーすれば停止時点の残量も確認できます。
-- 停止状態はウィンドウを開いている間だけ保持されます（VSCode を再起動すると監視状態に戻ります）。恒久的に非表示にする場合は設定 `claudeCodexStatus.providers.claude` / `providers.codex` を `false` にしてください。この場合はアイコンも表示されません。
+- If you paused only one, resume it from the hover of the other, which also lists the paused provider.
+- If you paused both, the display collapses to a single pause icon (⏸). Click it to resume both, or hover over it to see the values from when you paused.
+- The paused state lasts only while the window is open (monitoring is back on after you restart VSCode). To hide a provider permanently, set `claudeCodexStatus.providers.claude` / `providers.codex` to `false`; in that case no icon is shown either.
 
-### 取得できないときの表示
+### When usage cannot be fetched
 
-取得に失敗した場合は原因ごとに表示を切り分け、ホバーに原因と対処方法を出します。Claude / Codex で同じ基準です。
+If fetching fails, the display depends on the cause, and the hover explains the cause and what to do. Claude and Codex work the same way.
 
-| ステータスバー | 状況 | 対処 |
+| Status bar | Situation | What to do |
 |---|---|---|
-| `未ログイン` | 認証情報ファイルが無い、または OAuth トークンの項目が無い（APIキー運用など） | `claude login` / `codex login` を実行 |
-| `要再ログイン` 🔑 | トークンが API に拒否された（HTTP 401/403 = 失効・剥奪） | `claude login` / `codex login` で再認証 |
-| `認証情報エラー` ⚠ | 認証情報ファイルが壊れている、または権限で読めない | ファイルの権限を確認、またはログインし直して再作成 |
-| `接続不可` ☁ | ネットワーク到達不能（DNS・接続拒否・TLS・タイムアウト） | 接続やプロキシ設定を確認。復帰すれば自動で戻る |
-| `待機中` 🕐 | レート制限（HTTP 429） | 待ち時間が明けた時点で自動で再取得（ホバーに時刻を表示）。「更新」で即時再試行も可 |
-| `取得失敗` ⚠ | 上記以外（HTTP エラー、レスポンス解析失敗＝API 仕様変更の疑い） | 直近値を保持して継続 |
+| `Not logged in` | The credentials file is missing, or has no OAuth token (for example, when using an API key) | Run `claude login` / `codex login` |
+| `Awaiting token refresh` 🔑 | The Claude access token has expired | Start the Claude Code CLI or the official extension. The token is refreshed and the display recovers on the next fetch |
+| `Log in again` 🔑 | The API rejected the token (HTTP 401/403: expired or revoked) | Log in again with `claude login` / `codex login` |
+| `Credentials error` ⚠ | The credentials file is corrupted, or cannot be read because of its permissions | Check the file permissions, or log in again to recreate the file |
+| `Unreachable` ☁ | The network cannot be reached (DNS, connection refused, TLS, timeout) | Check your connection and proxy settings. The display recovers automatically |
+| `Waiting` 🕐 | The usage API is rate limiting requests (HTTP 429) | The extension retries automatically when the wait ends (the hover shows the time). "Refresh" retries immediately |
+| `Fetch failed` ⚠ | Anything else (HTTP errors, or a response that cannot be parsed, which may mean the API has changed) | The last known values are kept and fetching continues |
 
-`接続不可` `待機中` `取得失敗` は一時的な失敗とみなし、直近の正常値を残したまま末尾にアイコンだけを添えます（例: `Claude 5h : 62% ☁`）。認証系は利用者の操作が必要なため、古い値は表示しません。
+`Unreachable`, `Waiting` and `Fetch failed` are treated as temporary: the last known values stay, with only the icon added at the end (e.g. `Claude 5h : 62% ☁`). Credential problems need action from you, so old values are not shown for them.
 
-### AI エージェントでの開発
+### Development with AI agents
 
-このリポジトリでの AI エージェント（Codex / Claude Code）を使った開発体制（共通指示・スキル・セットアップ手順）は [`docs/ai-development.md`](docs/ai-development.md) を参照してください。
+See [`docs/ai-development.md`](docs/ai-development.md) (Japanese) for how AI agents (Codex / Claude Code) are used in this repository: shared instructions, skills and setup.
 
-## セキュリティ
+## Security
 
-拡張機能が読み取る認証情報と、トークンを送る通信先の一覧は [`SECURITY.md`](SECURITY.md) にまとめています。脆弱性を見つけた場合は、公開の Issue ではなく [非公開の報告](https://github.com/tbshiki/claude-codex-status-for-vscode/security/advisories/new) から知らせてください。
+[`SECURITY.md`](SECURITY.md) lists the credentials the extension reads and where tokens are sent. If you find a vulnerability, please send a [private report](https://github.com/tbshiki/claude-codex-status-for-vscode/security/advisories/new) instead of opening a public issue.
 
-## コントリビューション
+## Contributing
 
-バグ報告・改善要望・修正は [Issue](https://github.com/tbshiki/claude-codex-status-for-vscode/issues) / Pull Request で歓迎します（脆弱性は上の「セキュリティ」を参照）。
+Bug reports, suggestions and fixes are welcome as [issues](https://github.com/tbshiki/claude-codex-status-for-vscode/issues) or pull requests, in English or Japanese (for vulnerabilities, see "Security" above).
 
-## ライセンス
+## License
 
-[MIT License](LICENSE) — 自由に利用・改変・再配布できます。
+[MIT License](LICENSE) — free to use, modify and redistribute.
