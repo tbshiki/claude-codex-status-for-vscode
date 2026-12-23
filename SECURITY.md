@@ -1,89 +1,91 @@
-# セキュリティポリシー
+# Security Policy
 
-## 脆弱性の報告
+English | [日本語](SECURITY.ja.md)
 
-脆弱性を見つけた場合は、公開の Issue や Pull Request には書かず、GitHub の非公開の報告から知らせてください。
+## Reporting a vulnerability
 
-- 報告の窓口: <https://github.com/tbshiki/claude-codex-status-for-vscode/security/advisories/new>
+If you find a vulnerability, please do not describe it in a public issue or pull request. Use GitHub's private reporting instead.
 
-報告には、影響を受けるバージョン（またはコミット）、再現の手順、想定される影響を書いてください。個人で保守しているため、返信と修正の時期は約束できませんが、確認したら報告の画面で連絡します。修正を公開するまでは、内容を公開しないようお願いします。
+- Report here: <https://github.com/tbshiki/claude-codex-status-for-vscode/security/advisories/new>
 
-## 対象
+Please include the affected version (or commit), the steps to reproduce, and the impact you expect. Reports in English or Japanese are both fine. This project is maintained by one person, so response and fix times cannot be promised, but you will hear back in the report once it has been reviewed. Please keep the details private until a fix is released.
 
-- 対象は `main` の最新のコードと、そこから作った最新の `.vsix` です。古いバージョンには修正を出しません。
-- Claude Code、Codex CLI、それぞれの API の脆弱性は対象外です。各提供元に報告してください。
+## Scope
 
-## 拡張機能が扱う認証情報
+- This policy covers the latest code on `main` and the latest `.vsix` built from it. Older versions do not receive fixes.
+- Vulnerabilities in Claude Code, the Codex CLI, or their APIs are out of scope. Please report them to their providers.
 
-この拡張機能は、ローカルの Claude Code と Codex CLI がログイン時に保存した認証情報を読み取ります。
+## Credentials the extension handles
 
-| 対象 | 既定の場所 | 使う項目 |
+The extension reads the credentials that your local Claude Code and Codex CLI saved when you logged in.
+
+| Provider | Default location | Fields used |
 |---|---|---|
-| Claude | `~/.claude/.credentials.json` | `claudeAiOauth.accessToken`、`claudeAiOauth.expiresAt` |
-| Codex | `~/.codex/auth.json` | アクセストークン、アカウント ID |
+| Claude | `~/.claude/.credentials.json` | `claudeAiOauth.accessToken`, `claudeAiOauth.expiresAt` |
+| Codex | `~/.codex/auth.json` | Access token, account ID |
 
-- 場所は設定 `claudeCodexStatus.claude.credentialsPath` と `claudeCodexStatus.codex.authPath` で変えられます。どちらも `machine` スコープで、信頼されていないワークスペースではユーザー設定の値だけを使います（ワークスペースの設定で別のファイルを読ませることはできません）。
-- 認証情報のファイルには書き込みません。トークンの更新（refresh）もしません。
-- トークンを VSCode の設定、`SecretStorage`、ファイルなどに保存しません。
+- The locations can be changed with `claudeCodexStatus.claude.credentialsPath` and `claudeCodexStatus.codex.authPath`. Both have `machine` scope, and in untrusted workspaces only the values in your user settings are used (workspace settings cannot make the extension read a different file).
+- The extension never writes to the credentials files and never refreshes tokens.
+- Tokens are not saved to VSCode settings, `SecretStorage`, files or anywhere else.
 
-## 端末に保存する情報
+## Information stored on your machine
 
-複数のウィンドウで同じ値を何度も取得しないよう、取得した残量を VSCode の `globalState`（手元の端末の、VSCode のユーザーデータの中）に保存し、ウィンドウ間で共有します。暗号化はしません。
+To avoid fetching the same values repeatedly in several windows, the extension saves the fetched usage in VSCode's `globalState` (in the VSCode user data on your local machine) and shares it between windows. It is not encrypted.
 
-- 保存するのは、プロバイダごとの次の項目だけです。
-  - 枠の名前（モデル名を含むことがあります）、使用率、リセット時刻、枠の種類と有効かどうか
-  - 取得を始めた時刻と終えた時刻、レート制限（429）を受けた時刻、待機が明ける時刻、続けて失敗した回数
-- トークン、トークンのハッシュ、アカウントの情報、エラーの本文は保存しません。
-- 記録の名前には、リモートの種類、ホスト名、WSL のディストリビューション名、認証情報ファイルのパスをまとめたハッシュ（SHA-256 の先頭 16 桁）を使います。接続先の違うウィンドウの値を混ぜないためで、元の値は保存しません。これらがすべて同じ別の接続先は区別できず、記録を共有します。
-- リモート（SSH、WSL、Dev Container など）のウィンドウで取得した値も、手元の端末に保存されます。逆に、VSCode は `globalState` をリモートのウィンドウにも渡すため、手元で取得した値はリモート側で動く拡張機能ホストからも読めます（表示には使いません）。
-- 設定の同期（Settings Sync）の対象にはしません。7 日使われていない記録は、起動時に消します。
-- このほかに、アップデートの確認の時刻と、スキップした版の番号を `globalState` に保存します。
+- Only the following is saved for each provider:
+  - Limit names (which may include model names), used percentages, reset times, and the type of each limit and whether it is active
+  - The times when fetching started and finished, when a rate limit (429) was received and when the wait ends, and the number of consecutive failures
+- Tokens, token hashes, account information and error messages are not saved.
+- Each record is named with a hash (the first 16 digits of a SHA-256) of the remote type, host name, WSL distribution name and credentials file path. This keeps values from windows connected to different places apart; the original values are not saved. Different remotes for which all of these are the same cannot be told apart and share a record.
+- Values fetched in a remote window (SSH, WSL, Dev Container and so on) are also saved on your local machine. Conversely, VSCode passes `globalState` to remote windows as well, so values fetched locally can be read by the extension host running on the remote side (they are not used for display).
+- The records are not included in Settings Sync. Records unused for 7 days are deleted at startup.
+- The time of the last update check and the version you chose to skip are also saved in `globalState`.
 
-## 通信先
+## Network destinations
 
-読み取ったトークンは、次の 2 か所にだけ送ります。どちらも残量（利用率）を取得するための非公式のエンドポイントです。
+Tokens are sent only to the two destinations below. Both are unofficial endpoints for fetching usage.
 
-| 対象 | 通信先 | 送る情報 |
+| Provider | Destination | Information sent |
 |---|---|---|
-| Claude | `https://api.anthropic.com/api/oauth/usage` | Claude のアクセストークン（`Authorization` ヘッダ） |
-| Codex | `https://chatgpt.com/backend-api/wham/usage` | Codex のアクセストークン（`Authorization` ヘッダ）、アカウント ID（`ChatGPT-Account-Id` ヘッダ） |
+| Claude | `https://api.anthropic.com/api/oauth/usage` | Claude access token (`Authorization` header) |
+| Codex | `https://chatgpt.com/backend-api/wham/usage` | Codex access token (`Authorization` header), account ID (`ChatGPT-Account-Id` header) |
 
-- 上記と、次の「アップデートの確認」のほかに通信はしません。テレメトリも送りません。
-- リダイレクトは追いません。応答がリダイレクトでも、トークンを別の通信先へ送ることはありません。
-- 診断コマンド「生の使用状況を表示」は、Claude の応答の本文を出力パネルに表示します。応答にトークンは含まれず、トークンを表示やログに出すこともしません。
-- 実行時に使う外部のパッケージはありません（`package.json` の `dependencies` は空です）。`devDependencies` はビルドとパッケージングにだけ使い、`.vsix` には含めません。
+- Apart from these and the update check below, the extension makes no network requests. It sends no telemetry.
+- Redirects are not followed. Even if a response is a redirect, tokens are never sent to another destination.
+- The diagnostic command "Show Raw Usage" prints the body of the Claude response in the Output panel. The response contains no tokens, and tokens are never displayed or logged.
+- No external packages are used at runtime (`dependencies` in `package.json` is empty). `devDependencies` are used only for building and packaging and are not included in the `.vsix`.
 
-### アップデートの確認
+### Update check
 
-新しいバージョンを知らせるため、GitHub Releases を確認します。トークンや認証情報、利用者を特定する情報は送りません（通信の性質上、接続元の IP アドレスは GitHub に届きます）。
+The extension checks GitHub Releases to tell you about new versions. No tokens, credentials or information identifying you are sent (as with any connection, GitHub sees your IP address).
 
-| 用途 | 通信先 | 送るヘッダ |
+| Purpose | Destination | Headers sent |
 |---|---|---|
-| 最新版の確認（起動後と 24 時間ごと、および手動の「アップデートを確認」） | `https://api.github.com/repos/tbshiki/claude-codex-status-for-vscode/releases/latest` | `User-Agent`（`claude-codex-status/<版>`）、`Accept`、`X-GitHub-Api-Version` |
-| `.vsix` の取得（通知の「インストール」を押したときだけ） | `https://github.com/tbshiki/claude-codex-status-for-vscode/releases/download/...`（GitHub の配信用のホストへリダイレクトされます） | `User-Agent`（`claude-codex-status/<版>`）、`Accept` |
+| Checking for the latest version (after startup, every 24 hours, and when you run "Check for Updates") | `https://api.github.com/repos/tbshiki/claude-codex-status-for-vscode/releases/latest` | `User-Agent` (`claude-codex-status/<version>`), `Accept`, `X-GitHub-Api-Version` |
+| Downloading the `.vsix` (only when you select "Install" in the notification) | `https://github.com/tbshiki/claude-codex-status-for-vscode/releases/download/...` (redirects to GitHub's download host) | `User-Agent` (`claude-codex-status/<version>`), `Accept` |
 
-- `.vsix` は、リリースに添付された `claude-codex-status-<版>.vsix`（名前が完全に一致するもの）だけを使い、GitHub の API が示す SHA-256 と一致した場合だけ VSCode に導入します。一致しなければ導入しません。利用者が「インストール」を押さない限り、ダウンロードも導入もしません。
-- SHA-256 の照合で防げるのは、転送中や配信中の破損・差し替えです。リリースそのものが本物かどうかは、このリポジトリと保守者の GitHub アカウントが守られていることに依存します。
-- 新しい版は、公開から 72 時間たつまで案内しません（手動の確認でも、ここからは導入させません）。万一このリポジトリや保守者の端末が乗っ取られて悪意ある版が公開されても、気付いて取り下げる前に広がらないようにするためです。
-- ダウンロードした `.vsix` は、OS の一時フォルダの中に毎回新しく作る専用のフォルダへ置き、導入が終わったら（失敗しても）フォルダごと消します。
-- リリースの本文は表示しません。通知に出すのは、形式を確かめた版の番号だけです。
-- 自動の確認は設定 `claudeCodexStatus.updateCheck.enabled` を `false` にすると止められます。
+- Only a release attachment named exactly `claude-codex-status-<version>.vsix` is used, and it is installed in VSCode only if it matches the SHA-256 reported by the GitHub API. If it does not match, it is not installed. Nothing is downloaded or installed unless you select "Install".
+- Checking the SHA-256 protects against corruption or replacement in transit or on the download host. Whether the release itself is genuine depends on this repository and the maintainer's GitHub account being secure.
+- A new version is not offered until 72 hours after it is published (a manual check does not let you install it earlier either). If this repository or the maintainer's machine were ever compromised and a malicious version published, this gives time to notice and withdraw it before it spreads.
+- The downloaded `.vsix` is placed in a new dedicated folder inside the OS temporary folder each time, and the whole folder is deleted after installation, even if it fails.
+- Release notes are not displayed. The notification shows only the version number, after its format has been checked.
+- To stop automatic checks, set `claudeCodexStatus.updateCheck.enabled` to `false`.
 
-## 配布物の作り方と確かめ方
+## How releases are built and how to verify them
 
-- v0.2.16 以降の `.vsix` は、`v<版>` のタグを push したときに GitHub Actions（`.github/workflows/release.yml`）でビルドし、ビルドの証明（build provenance、Sigstore で署名）を付けてリリースに添付します。保守者の端末でビルドしたものは上げません。
-  - 依存パッケージを動かすビルドのジョブには、書き込みの権限も、証明の署名に使う OIDC トークンも渡しません。キャッシュと依存パッケージの install script も使いません。
-  - タグのコミットが `main` の履歴にない場合や、タグと `package.json` の版が違う場合は、リリースを作りません。
-- 公開したリリースは変更できない設定（immutable releases）にしています。公開後に添付ファイルやタグを差し替えることはできません。
-- ダウンロードした `.vsix` は、次のコマンドで、このリポジトリの workflow がビルドしたものかを確かめられます。
+- Since v0.2.16, the `.vsix` is built on GitHub Actions (`.github/workflows/release.yml`) when a `v<version>` tag is pushed, and attached to the release with build provenance (signed with Sigstore). Builds from the maintainer's machine are never uploaded.
+  - The build job, which runs third-party packages, is given neither write permissions nor the OIDC token used to sign the provenance. It uses no cache and does not run the install scripts of dependencies.
+  - No release is created if the tagged commit is not in the history of `main`, or if the tag does not match the version in `package.json`.
+- Published releases cannot be changed (immutable releases are enabled), so attachments and tags cannot be replaced after publication.
+- You can verify that a downloaded `.vsix` was built by the workflow in this repository with the following command.
 
   ```sh
-  gh attestation verify claude-codex-status-<版>.vsix --repo tbshiki/claude-codex-status-for-vscode
+  gh attestation verify claude-codex-status-<version>.vsix --repo tbshiki/claude-codex-status-for-vscode
   ```
 
-## 拡張機能が乗っ取られた場合の影響と対処
+## If the extension is compromised
 
-この拡張機能は、役割として Claude と Codex のトークンを読みます。そのため、万一悪意ある版が配られた場合は、両方のトークンが盗まれるおそれがあります。2026 年 5 月には、正規の VSCode 拡張機能（Nx Console）の悪意ある版が短時間公開され、それを入れた端末から GitHub の社内リポジトリが持ち出されました。
+Reading your Claude and Codex tokens is part of what this extension does, so if a malicious version were ever distributed, both tokens could be stolen. In May 2026, a malicious version of a legitimate VSCode extension (Nx Console) was published for a short time, and GitHub's own internal repositories were exfiltrated from a machine that had installed it.
 
-- 疑わしい版を入れてしまった場合は、拡張機能をアンインストールし、Claude Code と Codex CLI で一度ログアウトしてからログインし直して、保存されたトークンを新しいものに入れ替えてください。盗まれたトークンが確実に無効になるかは各サービスの仕組みによるため、各サービスのアカウント設定でセッションやトークンを取り消せる場合は、それも行ってください。
-- 疑わしいリリースや挙動に気付いた場合は、上の「脆弱性の報告」から知らせてください。
+- If you installed a suspicious version, uninstall the extension, then log out of Claude Code and the Codex CLI and log in again so that the saved tokens are replaced. Whether this reliably invalidates a stolen token depends on each service, so if you can revoke sessions or tokens in your account settings, do that as well.
+- If you notice a suspicious release or behavior, let us know as described in "Reporting a vulnerability" above.

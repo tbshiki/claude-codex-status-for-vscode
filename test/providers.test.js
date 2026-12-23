@@ -143,7 +143,7 @@ test('Claude: チャンクの境界で分かれた多バイト文字を壊さな
     setTimeout(() => res.end(body.subarray(cut)), 20);
   };
   const usage = await new ClaudeProvider().fetchUsage();
-  assert.equal(usage.limits[0].label, '週(日本語モデル)');
+  assert.equal(usage.limits[0].label, 'Weekly (日本語モデル)');
 });
 
 test('Claude: 上限を超える応答を打ち切る', async () => {
@@ -151,7 +151,7 @@ test('Claude: 上限を超える応答を打ち切る', async () => {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(Buffer.alloc(1_200_000, 0x20));
   };
-  await assert.rejects(new ClaudeProvider().fetchUsage(), /上限/);
+  await assert.rejects(new ClaudeProvider().fetchUsage(), /exceeded the size limit/);
 });
 
 test('Claude: HTTP ステータスを原因ごとの例外にする', async () => {
@@ -231,17 +231,17 @@ test('Codex: リダイレクトを追わず、トークンを付けて送る', a
 });
 
 test('Codex: 2つ目の枠は、7日でないと分かるときだけ実際の長さで表す', () => {
-  assert.deepEqual(names(normalizeCodexUsage(wham(604_800))), ['5h/セッション(5h)', '7d/週']);
-  assert.deepEqual(names(normalizeCodexUsage(wham(30 * 86_400))), ['5h/セッション(5h)', '30d/30日']);
-  assert.deepEqual(names(normalizeCodexUsage(wham(12 * 3_600))), ['5h/セッション(5h)', '12h/12時間']);
-  assert.deepEqual(names(normalizeCodexUsage(wham(undefined))), ['5h/セッション(5h)', '7d/週']);
+  assert.deepEqual(names(normalizeCodexUsage(wham(604_800))), ['5h/Session (5h)', '7d/Weekly']);
+  assert.deepEqual(names(normalizeCodexUsage(wham(30 * 86_400))), ['5h/Session (5h)', '30d/30-day']);
+  assert.deepEqual(names(normalizeCodexUsage(wham(12 * 3_600))), ['5h/Session (5h)', '12h/12-hour']);
+  assert.deepEqual(names(normalizeCodexUsage(wham(undefined))), ['5h/Session (5h)', '7d/Weekly']);
 });
 
-test('Codex: 5時間枠が無いときの1つ目の枠は「全体」と表す', () => {
+test('Codex: 5時間枠が無いときの1つ目の枠は「Overall」と表す', () => {
   const usage = normalizeCodexUsage({
     rate_limit: { primary_window: { used_percent: 40, limit_window_seconds: 604_800 } },
   });
-  assert.deepEqual(names(usage), ['全体/全体']);
+  assert.deepEqual(names(usage), ['Overall/Overall']);
 });
 
 test('Codex: app-server 形式(rateLimits)も受け付け、枠が無ければ失敗する', () => {
@@ -251,10 +251,10 @@ test('Codex: app-server 形式(rateLimits)も受け付け、枠が無ければ�
       secondary: { usedPercent: 2, windowDurationMins: 10_080 },
     },
   });
-  assert.deepEqual(names(usage), ['5h/セッション(5h)', '7d/週']);
+  assert.deepEqual(names(usage), ['5h/Session (5h)', '7d/Weekly']);
   assert.equal(usage.limits[0].resetsAt, new Date(1_900_000_000_000).toISOString());
-  assert.throws(() => normalizeCodexUsage({ rate_limit: {} }), /レート制限枠がありません/);
-  assert.throws(() => normalizeCodexUsage('oops'), /形式が不正/);
+  assert.throws(() => normalizeCodexUsage({ rate_limit: {} }), /contains no rate limits/);
+  assert.throws(() => normalizeCodexUsage('oops'), /unexpected format/);
 });
 
 test('Codex: 429 の Retry-After を読む', async () => {
@@ -267,7 +267,7 @@ test('Codex: 429 の Retry-After を読む', async () => {
 
 test('Codex: 上限を超える応答を打ち切る', async () => {
   globalThis.fetch = async () => new Response(Buffer.alloc(1_200_000, 0x20), { status: 200 });
-  await assert.rejects(new CodexProvider('0.0.0').fetchUsage(), /上限/);
+  await assert.rejects(new CodexProvider('0.0.0').fetchUsage(), /exceeded the size limit/);
 });
 
 test('Codex: 接続の失敗と HTTP の失敗を区別する', async () => {

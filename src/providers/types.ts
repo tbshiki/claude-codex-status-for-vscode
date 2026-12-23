@@ -11,7 +11,7 @@ export type ProviderId = 'claude' | 'codex';
  * API の `limits` 配列に対応し、モデルスコープ枠(Fable 等)も同じ形で表す。
  */
 export interface UsageLimit {
-  /** ツールチップ用の表示名(例: "セッション(5h)", "週(Fable)")。 */
+  /** ツールチップ用の表示名。表示言語に訳したもの(例: "Session (5h)", "Weekly (Fable)")。 */
   label: string;
   /** ステータスバー用の短縮ラベル(例: "5h", "7d", "Fable7d")。 */
   shortLabel: string;
@@ -64,7 +64,7 @@ export type AuthFailureReason =
 /**
  * 認証情報が無い/読めない/受け付けられない場合に投げる。
  * 表示側は reason で「未ログイン」「要再ログイン」「認証情報エラー」に振り分ける。
- * message と hint は利用者にそのまま見せるため、トークンを含めてはならない。
+ * message と hint は利用者にそのまま見せるため、表示言語に訳して渡し、トークンを含めてはならない。
  */
 export class NotAuthenticatedError extends Error {
   constructor(
